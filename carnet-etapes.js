@@ -36,11 +36,24 @@
     if (!d && catalog) d = byName(catalog).get(deacc(r.name || ""));
     const um = r.modes && typeof r.modes === "object" ? r.modes : {};
     const uk = Object.keys(um).filter(k => um[k] && Array.isArray(um[k].steps) && um[k].steps.length);
+    const c = r.corr && typeof r.corr === "object" ? r.corr : null; // correction du foyer : elle prime sur tout le reste
+    const fix = !!c && (Array.isArray(c.steps_detail) || typeof c.prep === "string" || !!c.modes);
+    if (!d && fix) { const sh = Array.isArray(c.steps_detail) ? c.steps_detail : lines(r.steps); if (sh.length) d = { prep: "", steps: sh, src: stepHash(r.steps), base: { k: "base", label: "Recette de base" }, modes: {} }; }
     if (!d && uk.length) { const sh = lines(r.steps); if (!sh.length) return null; d = { prep: "", steps: sh, src: stepHash(r.steps), base: { k: "base", label: "Recette de base" }, modes: {} }; }
     if (!d || !Array.isArray(d.steps) || !d.steps.length) return null;
     const mm = Object.assign({}, d.modes && typeof d.modes === "object" ? d.modes : {});
     uk.forEach(k => { mm[k] = um[k]; });
-    return { prep: d.prep || "", steps: d.steps, same: d.src === stepHash(r.steps), base: d.base || null, modes: mm };
+    const out = { prep: d.prep || "", steps: d.steps, same: d.src === stepHash(r.steps), base: d.base || null, modes: mm };
+    if (fix) {
+      if (Array.isArray(c.steps_detail)) { out.steps = c.steps_detail; out.same = true; }
+      if (typeof c.prep === "string") out.prep = c.prep;
+      for (const [k, m] of Object.entries(c.modes || {})) {
+        if (m.hidden) delete mm[k];
+        else mm[k] = Object.assign({}, mm[k], { prep: "", batch: false }, m, { label: m.label || (mm[k] && mm[k].label) || k });
+      }
+      if (!out.base && Object.keys(mm).length) out.base = { k: "base", label: "Recette de base" };
+    }
+    return out;
   }
 
   /** « feu moyen (5/9) » devient les crans de la plaque ; températures de four chaleur tournante converties pour un four traditionnel. */

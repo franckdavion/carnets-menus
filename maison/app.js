@@ -162,6 +162,21 @@ let who = null;                               // member filter on Today and Tâc
 let weekA = mondayOf(today()), weekR = mondayOf(today());
 let repasTab = "menu";
 let S = blank();
+/* Corrections du foyer (même cache que le Carnet). mzRx(r) = la recette à AFFICHER ; S.recipes garde les originaux (ils sont recopiés vers le Carnet). */
+const mzCorr = window.CarnetCorrections ? window.CarnetCorrections.createStore({
+  get: k => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch (e) { return null; } },
+  set: (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+}) : null;
+function mzRx(r) {
+  if (!r || !mzCorr) return r;
+  mzCorr.reread(); // le Carnet en arrière-plan a pu rafraîchir le cache
+  return mzCorr.effective(r, mzCorr.entry(r.legacy_id) ? r.legacy_id : r.id);
+}
+async function mzCorrectionsRefresh() {
+  if (!mzCorr || mode !== "cloud" || !sb || !user) return false;
+  mzCorr.reread();
+  return (await mzCorr.refresh(sb, user.id)).changed;
+}
 function blank() { return { hh: null, me: null, members: [], tasks: [], log: [], events: [], meals: [], shop: [], msgs: [], locs: [], v2: true, bdays: [], exp: [], docs: [], sched: [], v3: true, photos: [], v4: true, recipes: null, carnetPlan: null, shelly: [], vShelly: false }; }
 const TABLES = { members: "household_members", tasks: "tasks", log: "task_log", events: "events", meals: "meals", shop: "shopping_items", msgs: "messages", locs: "member_locations" };
 const V2 = ["msgs", "locs"]; // tables added by supabase/migrations/0002_messages_positions.sql
@@ -1876,6 +1891,7 @@ async function loadRecipes() {
     all = all.concat(r.data || []); if (!r.data || r.data.length < 1000) break;
   }
   S.recipes = error && !all.length ? [] : all;
+  await mzCorrectionsRefresh();
   if (typeof loadFavs === "function") await loadFavs();
   return S.recipes;
 }
@@ -2214,6 +2230,7 @@ window.addEventListener("offline", () => {
 });
 let mzVisCloudT = null;
 document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "visible") mzCorrectionsRefresh().catch(() => {});
   if (document.visibilityState === "hidden" && typeof mzFlushShopCommit === "function") {
     void mzFlushShopCommit();
     return;
@@ -2413,7 +2430,7 @@ async function menuToShopping(wk) {
   for (let i = 0; i < 7; i++) {
     const d = addDays(wk, i);
     for (const slot of ["midi", "soir"]) {
-      const m = mealAt(d, slot); const r = m && m.recipe_id ? recipeOf(m.recipe_id) : null;
+      const m = mealAt(d, slot); const r = m && m.recipe_id ? mzRx(recipeOf(m.recipe_id)) : null;
       if (!r || !Array.isArray(r.ing)) continue;
       const k = people / (r.serves || 4);
       for (const g of r.ing) {
@@ -4141,7 +4158,7 @@ document.addEventListener("click", async e => {
       if (error) { fail(error); break; }
       LS.del("mz_cache"); LS.del("mz_core"); LS.del("mz_hh"); S = blank(); screen = "setup"; render(); break;
     }
-    case "logout": if (sb) await sb.auth.signOut({ scope: "local" }); user = null; mode = null; mzForgetAuth(); LS.del("mz_mode"); LS.del("mz_cache"); LS.del("mz_core"); LS.del("mz_hh"); S = blank(); screen = "welcome"; render(); break;
+    case "logout": if (sb) await sb.auth.signOut({ scope: "local" }); if (mzCorr) mzCorr.clear(); user = null; mode = null; mzForgetAuth(); LS.del("mz_mode"); LS.del("mz_cache"); LS.del("mz_core"); LS.del("mz_hh"); S = blank(); screen = "welcome"; render(); break;
     case "auth": authMode = v; authErr = ""; screen = "auth"; render(); break;
     case "back": screen = mode === "cloud" && S.hh ? "app" : "welcome"; render(); break;
     case "demo": $("#toast").hidden = true; mode = "demo"; LS.set("mz_mode", "demo"); S = demoUpgrade(LS.get("mz_demo", null)) || demoData(); saveLocal(); screen = "app"; view = "home"; render(); geoTick(); break;

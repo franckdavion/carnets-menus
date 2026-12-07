@@ -582,7 +582,7 @@ document.addEventListener("click",e=>{
       if(next==="En courses"){
         // V7: explicit choice only when an earlier purchase covers ingredients.
         // A new preparation has separate shopping keys; no historic purchase is deleted.
-        const recipe=recipes[sl.id];
+        const recipe=rx(sl.id);
         const alreadyBought=(recipe?.ing||[]).some(i=>{
           if(!i.n)return false;
           const [,u]=recipeIngredientBase(recipe,i,sl.n,"main");
@@ -1111,7 +1111,7 @@ function eligible(){
   return Object.keys(recipes).filter(id=>{const r=recipes[id];if(!canMain(r))return false;
     if(r.linkOnly)return false;
     if(menu.prefs.dissoc&&!recipeDissoc(r).ok)return false;
-    return !av.some(a=>norm(r.name).includes(a)||(r.ing||[]).some(i=>norm(i.n).includes(a)));});
+    return !av.some(a=>norm(r.name).includes(a)||(rx(id).ing||[]).some(i=>norm(i.n).includes(a)));});
 }
 /* style chosen per day in the preferences */
 const DAY_STYLES=[["","Libre"],["reequilibrage","Rééquilibrage"],["legumes","Légumes"],["vege","Végétarien"],["poisson","Poisson"],["lowkcal","Peu calorique"],["lowcarb","Peu de glucides"],["rapide","Rapide"],["plaisir","Plaisir"],["fete","Fête"]];
@@ -1240,7 +1240,7 @@ const dayInfo=d=>shopDates().find(y=>y.key===d)||null;
 function openDaySheet(d){const x=dayInfo(d);if(!x)return;dayK=d;daySel={};const inList=selectedShopDates().some(y=>y.key===d);
   for(const[m]of MEALS){const k=slotKey(x.dn,m),sl=x.wk[k];if(sl&&recipes[sl.id])daySel[k]=inList?!!sl.lock:true;}
   renderDaySheet();$("#daySheet").hidden=false;}
-function dayIngCount(x,ks){return new Set(ks.flatMap(k=>{const sl=x.wk[k];return[sl.id,sl.entree,sl.dessert].filter(Boolean).flatMap(id=>((recipes[id]||{}).ing||[]).filter(i=>i.n).map(i=>norm(i.n)));})).size;}
+function dayIngCount(x,ks){return new Set(ks.flatMap(k=>{const sl=x.wk[k];return[sl.id,sl.entree,sl.dessert].filter(Boolean).flatMap(id=>((rx(id)||{}).ing||[]).filter(i=>i.n).map(i=>norm(i.n)));})).size;}
 function renderDaySheet(){const x=dayInfo(dayK);if(!x){$("#daySheet").hidden=true;return;}
   const inList=selectedShopDates().some(y=>y.key===dayK),w=ymd(mondayOf(x.d)),ks=Object.keys(daySel).filter(k=>daySel[k]!==false),n=dayIngCount(x,ks);
   const rows=MEALS.map(([m,lab])=>{const k=slotKey(x.dn,m),sl=x.wk[k];if(!sl||!recipes[sl.id])return"";const on=daySel[k]!==false;
@@ -1275,7 +1275,7 @@ function indexDetail(){DETAIL_NAME={};for(const v of Object.values(DETAIL.recipe
 indexDetail();
 window.cmDetailReady=fetch(APP_URL+"etapes-detaillees.json",{cache:"no-cache"}).then(x=>x.ok?x.json():null).then(d=>{if(d&&d.recipes){if(JSON.stringify(d)!==JSON.stringify(DETAIL)){DETAIL=d;LS.set("cm_detail",d);indexDetail();lastRecHtml="";if(typeof render==="function")render();}}return DETAIL;}).catch(()=>DETAIL);
 // the detailed version of a recipe; .same = written from the steps the recipe has now (not changed by you since)
-function detailOf(r,id){return CarnetEtapes.detailOf(DETAIL,r,id);}
+function detailOf(r,id){return CarnetEtapes.detailOf(DETAIL,cmCorr.effective(r,id),id);}
 let stepMode=LS.get("cm_stepmode","det"),stepPick={};
 // what to show/cook: the detailed version by default, unless you rewrote the steps yourself (then yours) — the toggle switches
 /* ---------- my equipment (synced): hob type and levels, oven, air fryer, pressure cooker ---------- */
@@ -1284,9 +1284,9 @@ const equip=()=>CarnetEtapes.equipOf(menu.equip);
 function adaptTxt(t,mode){return CarnetEtapes.adaptTxt(t,mode,menu.equip);}
 let cookModePick=LS.get("cm_cookmode",{});
 // the ways this recipe can be cooked with your equipment: [{k,label,time}]
-function modesOf(id){const r=recipes[id];return CarnetEtapes.modesOf(r,detailOf(r,id),menu.equip);}
+function modesOf(id){const r=rx(id);return CarnetEtapes.modesOf(r,detailOf(r,id),menu.equip);}
 // what to show/cook: the detailed version by default, unless you rewrote the steps yourself (then yours) — the toggle switches
-function stepsFor(id,modeK){return CarnetEtapes.stepsFor({catalog:DETAIL,recipe:recipes[id],id,pick:stepPick[id],defaultPick:stepMode,modeK:modeK||cookModePick[id],equip:menu.equip});}
+function stepsFor(id,modeK){return CarnetEtapes.stepsFor({catalog:DETAIL,recipe:rx(id),id,pick:stepPick[id],defaultPick:stepMode,modeK:modeK||cookModePick[id],equip:menu.equip});}
 function recipeKeyOf(id){
   if(!id||typeof recipes!=="object")return"";
   if(recipes[id])return id;
@@ -1298,7 +1298,7 @@ function recipeKeyOf(id){
 }
 function cookStepsOf(id){
   const key=recipeKeyOf(id);
-  const r=key?recipes[key]:null;
+  const r=key?rx(key):null;
   const norm=typeof normalizeCookSteps==="function"?normalizeCookSteps:x=>String(x||"").split("\n").map(t=>t.trim()).filter(Boolean);
   let steps=[],prep="",name=(r&&r.name)||"",photo="";
   try{if(key&&typeof stepsFor==="function"){const sx=stepsFor(key);steps=norm(sx.steps);prep=sx.prep||"";}}catch(e){}
@@ -1386,7 +1386,7 @@ async function startCook(id,n){
     payload=cookStepsOf(id);
   }
   const key=(payload&&payload.id)||recipeKeyOf(id)||id;
-  const r=recipes[key];if(!r){if(typeof toast==="function")toast("Recette introuvable.");return;}
+  const r=rx(key);if(!r){if(typeof toast==="function")toast("Recette introuvable.");return;}
   let sx={steps:[],prep:"",modes:[],mode:null};
   try{sx=stepsFor(key);}catch(e){}
   const steps=(sx.steps&&sx.steps.length?sx.steps:(payload&&payload.steps)||[]);
@@ -1395,7 +1395,7 @@ async function startCook(id,n){
   try{if(navigator.wakeLock)cookWake=await navigator.wakeLock.request("screen");}catch(e){}}
 function stopCook(){cook=null;try{cookWake&&cookWake.release();}catch(e){}cookWake=null;$("#cookSheet").hidden=true;}
 document.addEventListener("visibilitychange",async()=>{if(document.visibilityState==="visible"&&cook&&!cookWake){try{cookWake=await navigator.wakeLock.request("screen");}catch(e){}}});
-function renderCook(){if(!cook)return;const r=recipes[cook.id];if(!r){stopCook();return;}const f=cook.n/(r.serves||4);
+function renderCook(){if(!cook)return;const r=rx(cook.id);if(!r){stopCook();return;}const f=cook.n/(r.serves||4);
   if(cook.done){$("#cookIn").innerHTML=`<div class="row cook-top"><span>${esc(r.name)}</span><button type="button" class="btn" data-act="cookClose">Fermer</button></div>
     <div class="cook-big">Bon appétit ! 🍽️</div><p style="opacity:.8;margin:0">C'était comment ?</p>${rateHtml(cook.id)}`;return;}
   if(cook.choose){const sx=stepsFor(cook.id);$("#cookIn").innerHTML=`<div class="row cook-top"><span>${esc(r.name)} · ${cook.n} pers.</span><button type="button" class="btn" data-act="cookClose">Fermer</button></div>
@@ -1439,7 +1439,7 @@ const RATE_TAGS=["À refaire","Trop long","Trop salé","Pas assez relevé","Les 
 function ratingOf(r){const l=(r&&r.ratings)||[];if(!l.length)return null;return{avg:l.reduce((a,x)=>a+x.stars,0)/l.length,n:l.length,last:l[l.length-1]};}
 const starTxt=v=>"★".repeat(Math.round(v))+"☆".repeat(5-Math.round(v));
 function renderRecSheet(){
-  const id=recSheetId, r=recipes[id]; if(!r){$("#recSheet").hidden=true;return;}
+  const id=recSheetId, r=rx(id); if(!r){$("#recSheet").hidden=true;return;}
   const sl=slotsOf(id), p=viewServ[id]||(sl.length?W()[sl[0]].n:menu.people), f=p/(r.serves||4), activeSlot=recMealCtx&&W()[recMealCtx]&&W()[recMealCtx].id===id?W()[recMealCtx]:null;
   const ings=(r.ing||[]).map(i=>{const[b,u]=mealIngredientBase(r,i,p,activeSlot);return`<li class="q">${esc(fmt(b,u))}</li><li class="ing-row">${IngredientEmoji.html(i.n)}<span>${esc(i.n)}</span></li>`;}).join("");
   const steps=stepsFor(id).steps;
@@ -1468,7 +1468,7 @@ function renderRecSheet(){
   const html=`<div class="row rs-head"><span></span><button type="button" class="btn${fromMz?" primary":""}" data-act="closeRec">${fromMz?"← Retour à Maisonnée":"Fermer"}</button></div>
     ${ph?recPhotoBlock(id,true):`<div class="row">${recPhotoBlock(id)}</div>`}
     <div><h2>${r.fav?`<span title="Favorite" style="color:#e6a900">★ </span>`:""}${esc(r.name)}</h2><div class="muted" style="font-size:13px;margin-top:4px"><span class="tag">${esc(catsOf(r).join(" · "))}</span>${r.time?r.time+" min · ":""}${KIND_LABEL[kindOf(r)]}${isLight(r)?" · léger":""}${showOn("nut")?" · "+esc(fmtNut(nut,true)):""}${rt?` · <b class="rs-stars">${starTxt(rt.avg)}</b> (${rt.n})`:""}</div></div>
-    ${shBox}
+    ${r.corr?`<div class="muted" style="font-size:13px">✎ <b>Corrigée par le foyer</b> · « Modifier » agit encore sur la recette d'origine.</div>`:""}${shBox}
     ${recMealCtx&&W()[recMealCtx]&&W()[recMealCtx].id===id?`<div class="cm-meal-actions">${cmStatusChips(recMealCtx,W()[recMealCtx])}<div class="cm-meal-note">${W()[recMealCtx].lock?"🛒 Ce repas est inclus dans les courses.":"Ce repas n’est pas envoyé aux courses."}</div><div class="cm-meal-buttons"><button type="button" class="btn danger" data-act="cmRemoveMenu" data-k="${esc(recMealCtx)}">🗑️ Retirer du menu</button></div></div>`:""}
     <div class="rs-acts">
       <button type="button" data-act="fav" data-id="${esc(id)}" aria-pressed="${!!r.fav}"><span>${r.fav?"★":"☆"}</span>Favori</button>
@@ -1493,7 +1493,7 @@ $("#recSheet").addEventListener("click",e=>{if(e.target.id==="recSheet"){if(from
 function openRecipe(id){
   if(!recipes[id])return;
   $("#pickSheet").hidden=true;
-  if(!recMatch(recipes[id],filter.q,"",filter.quick,filter.light,filter.fav,filter.theme==="nouveau"?"":filter.theme)||(filter.cats||[]).length&&!filter.cats.some(c=>inCat(recipes[id],c))||(filter.kinds||[]).length&&!filter.kinds.includes(kindOf(recipes[id]))){filter=Object.assign(filter,{q:"",cat:"Toutes",kind:"",quick:false,light:false,fav:false,theme:"",cats:[],kinds:[]});$("#q").value="";toast("Filtres retirés pour montrer cette recette");}
+  if(!recMatch(rx(id),filter.q,"",filter.quick,filter.light,filter.fav,filter.theme==="nouveau"?"":filter.theme)||(filter.cats||[]).length&&!filter.cats.some(c=>inCat(recipes[id],c))||(filter.kinds||[]).length&&!filter.kinds.includes(kindOf(recipes[id]))){filter=Object.assign(filter,{q:"",cat:"Toutes",kind:"",quick:false,light:false,fav:false,theme:"",cats:[],kinds:[]});$("#q").value="";toast("Filtres retirés pour montrer cette recette");}
   view="rec"; LS.set("cm_view",view); openId=id; confirmDel=null; render();
   setTimeout(()=>{const el=document.getElementById("card-"+id);if(el)el.scrollIntoView({block:"start",behavior:"smooth"});},60);
 }
@@ -1574,7 +1574,7 @@ function renderPick(){
   const q=norm($("#pickQ").value), cur=W()[pickKey], cats=ROLE_CATS[pickRole];
   const curId=cur&&(pickRole==="main"?cur.id:cur[pickRole]);
   $("#pickKinds").innerHTML=kindChipsHtml("pkind",pickKind,pickQuick,pickLight,pickFav,pickTheme);
-  const all=Object.entries(recipes).filter(([,r])=>(!cats||inCats(r,cats)||!!q)&&recMatch(r,$("#pickQ").value,pickKind,pickQuick,pickLight,pickFav,pickTheme))
+  const all=Object.entries(recipes).filter(([id,r])=>(!cats||inCats(r,cats)||!!q)&&recMatch(rx(id),$("#pickQ").value,pickKind,pickQuick,pickLight,pickFav,pickTheme))
     .sort((a,b)=>(cats?(inCats(b[1],cats)-inCats(a[1],cats)):0)||a[1].name.localeCompare(b[1].name,"fr"));
   const list=all.slice(0,80);
   $("#pickList").innerHTML=(list.length?list.map(([id,r])=>`<button class="pick-item${curId===id?" cur":""}" data-act="pickSet" data-id="${esc(id)}">

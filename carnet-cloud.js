@@ -84,7 +84,7 @@ async function acctSubmit(){const mail=$("#ac-mail").value.trim(),pass=$("#ac-pa
     else{const{data,error}=await sb.auth.signInWithPassword({email:mail,password:pass});if(error)throw error;await cloudSession(data.session);}
     cloud.msg="";ensureCloudAuthListener(sb);}
   catch(e){m.textContent=/Invalid login/i.test(e.message||"")?"E-mail ou mot de passe incorrect.":/confirm/i.test(e.message||"")?"Confirmez d'abord votre e-mail (lien reçu par mail).":/registered|exists/i.test(e.message||"")?"Ce compte existe déjà : connectez-vous.":"Échec : "+(e.message||"réseau ?");}}
-async function cloudSignOut(){cm96StopRealtime();try{await cloud.sb.auth.signOut();}catch(e){}cloud.user=null;cloud.profile=null;cloud.admin=false;setAcctLine();renderAcct();toast("Déconnecté · vos données restent sur ce téléphone");}
+async function cloudSignOut(){cm96StopRealtime();try{cmCorr.clear();}catch(e){}try{await cloud.sb.auth.signOut();}catch(e){}cloud.user=null;cloud.profile=null;cloud.admin=false;setAcctLine();renderAcct();toast("Déconnecté · vos données restent sur ce téléphone");}
 async function savePseudo(){const v=$("#ac-pseudo2").value.trim();if(v.length<2)return;const{error}=await cloud.sb.from("profiles").update({pseudo:v}).eq("id",cloud.user.id);if(error){toast("Pseudo non enregistré");return;}cloud.profile.pseudo=v;setAcctLine();toast("Pseudo enregistré");}
 // what of a recipe is shared (in the common book) and what stays private (favourite, ratings, own photo…)
 const sharedOf=r=>{const o={};SHARED_F.forEach(k=>{if(r[k]!==undefined)o[k]=r[k];});return o;};
@@ -396,6 +396,7 @@ function cm96StartRealtime(){
       cm96Pending=true;
       if(cm96PageVisible())cm96Schedule();
     })
+    .on('postgres_changes',{event:'UPDATE',schema:'public',table:'household_correction_settings'},()=>{cm96Pending=true;if(cm96PageVisible())cm96Schedule();})
     .on('postgres_changes',{event:'INSERT',schema:'public',table:'recipes'},()=>{cm96Pending=true;if(cm96PageVisible())cm96Schedule();})
     .on('postgres_changes',{event:'UPDATE',schema:'public',table:'recipes'},()=>{cm96Pending=true;if(cm96PageVisible())cm96Schedule();})
     .subscribe();
@@ -533,7 +534,24 @@ async function cloudPull(){const sb=cloud.sb,uid=cloud.user.id;
     if(r&&r.photo&&r.cloudPhoto&&(PH[id]||{}).p===String(r.photo)&&r.cloudPhoto.includes("-photo-"+r.photo+".jpg")){delete m[id];n++;}}
    if(n)try{localStorage.setItem(RPH,JSON.stringify(m));}catch(e){}}
   if(typeof collapseDuplicateRecipes==="function")try{collapseDuplicateRecipes();}catch(e){}
-  LS.set("cm_cloudhash",H);LS.set("cm_recipes",recipes);return added;}
+  LS.set("cm_cloudhash",H);LS.set("cm_recipes",recipes);
+  try{await cmCorrectionsRefresh(sb,uid);}catch(e){}
+  return added;}
+/* Corrections du foyer : relues à chaque synchronisation. Vide tant qu'elles ne sont pas activées sur le serveur. */
+async function cmCorrectionsRefresh(sb,uid){
+  const res=await cmCorr.refresh(sb,uid);
+  if(!res.changed)return false;
+  let moved=false;
+  for(const it of res.updated){
+    if(((menu.corrCarried||{})[it.recipe_id]||0)>=it.rev)continue; // déjà reporté (par cet appareil ou un autre)
+    const pairs=CarnetCorrections.renames(it.content,toBase);
+    if(!pairs.length)continue;
+    CarnetCorrections.carry(menu,pairs);(menu.corrCarried||(menu.corrCarried={}))[it.recipe_id]=it.rev;moved=true;
+  }
+  if(moved)saveMenu();
+  lastRecHtml="";if(typeof render==="function")render();
+  return true;
+}
 function confirmNewer(){return true;}
 async function cloudSync(manual){
   if(cmDemoRepas())return;
