@@ -253,7 +253,8 @@ Deno.serve(async req => {
     const body = g.names.length === 1 ? g.names[0] : g.names.length + " articles : " + shown + (g.names.length > 3 ? "…" : "");
     for (const m of (byHousehold.get(g.hid) || []).filter(x => x.id !== g.by)) {
       if (prefs(m.user_id).shopping === false) continue;
-      await pushOnce(MaisonCal.shoppingClaim(ids, m.user_id), m.user_id, {
+      const claimKey = g.hid + ":" + g.names.map(n => String(n).trim().toLowerCase()).sort().join(",");
+      await pushOnce(MaisonCal.shoppingClaim(claimKey, m.user_id), m.user_id, {
         title: "🛒 Courses", body, tag: "shop-" + g.by, url: "./?v=courses"
       });
     }

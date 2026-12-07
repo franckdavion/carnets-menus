@@ -3,7 +3,9 @@
   const COLLECT_MS = 120 * 1000;
   const SESSION_IP_ATTACH_MS = 0;
   const PUSH_BODY_MAX = 240;
-  const APP_HOME = "https://carnets-menus.vercel.app/maison/";
+  const APP_HOME = (typeof window !== "undefined" && window.cmPublicSite)
+    ? window.cmPublicSite.maisonPublicHome()
+    : (typeof location !== "undefined" ? new URL("maison/", location.href).href : "https://franckdavion.github.io/carnets-menus/maison/");
 
   function timeFr(iso) {
     if (!iso) return "";

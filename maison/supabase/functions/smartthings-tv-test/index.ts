@@ -8,7 +8,6 @@ const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
 const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const admin = createClient(sbUrl, service, { auth: { persistSession: false } });
 const ALLOWED = new Set([
-  "https://franckdavion.github.io",
   "http://localhost:8765", "http://127.0.0.1:8765",
   "http://localhost:8766", "http://127.0.0.1:8766",
   "http://localhost:8000", "http://127.0.0.1:8000",
@@ -17,7 +16,7 @@ const ALLOWED = new Set([
 function cors(req: Request) {
   const origin = req.headers.get("origin") || "";
   return {
-    "Access-Control-Allow-Origin": originOk(origin) ? origin : "https://franckdavion.github.io",
+    "Access-Control-Allow-Origin": originOk(origin) ? origin : "https://carnets-menus.vercel.app",
     "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
     "Access-Control-Allow-Methods": "GET, OPTIONS",
     "Cache-Control": "no-store",

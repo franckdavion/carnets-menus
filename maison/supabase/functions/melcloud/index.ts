@@ -10,7 +10,6 @@ const BASE = "https://app.melcloud.com/Mitsubishi.Wifi.Client";
 const APP_VERSION = "1.16.1.2";
 const CONTEXT_TTL_MS = 25 * 60 * 1000;
 const ALLOWED = new Set([
-  "https://franckdavion.github.io",
   "http://192.168.0.146:8765",
   "http://127.0.0.1:8765",
   "http://localhost:8765",
@@ -21,7 +20,7 @@ const ALLOWED = new Set([
 function cors(req: Request) {
   const origin = req.headers.get("Origin") || "";
   return {
-    "Access-Control-Allow-Origin": originOk(origin) ? origin : "https://franckdavion.github.io",
+    "Access-Control-Allow-Origin": originOk(origin) ? origin : "https://carnets-menus.vercel.app",
     "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     Vary: "Origin"
@@ -63,6 +62,17 @@ function numTemp(...vals: unknown[]): number | null {
     if (Number.isFinite(n) && n > -50 && n < 80) return Math.round(n * 10) / 10;
   }
   return null;
+}
+
+function pickOutdoorTemp(src: Record<string, unknown>): number | null {
+  return numTemp(
+    src.OutdoorTemperature,
+    src.OutdoorTemp,
+    src.OutsideTemperature,
+    src.OutdoorAverageTemperature,
+    src.OutsideTemp,
+    src.OutdoorAmbientTemperature
+  );
 }
 
 function pickRoomTemp(src: Record<string, unknown>): number | null {
@@ -113,7 +123,8 @@ function readMelFields(src: Record<string, unknown>) {
   if (p === true || p === 1 || p === "true") power = true;
   if (p === false || p === 0 || p === "false") power = false;
   const deviceType = Number.isFinite(Number(src.DeviceType)) ? Number(src.DeviceType) : null;
-  return { room, set, power, deviceType };
+  const outdoor = pickOutdoorTemp(src);
+  return { room, set, power, deviceType, outdoor };
 }
 
 function deviceIdOf(wrap: Record<string, unknown>): number | null {
@@ -229,6 +240,7 @@ function parseDevices(body: unknown): MelDevice[] {
 function parseDeviceState(body: unknown, deviceId: number) {
   let room: number | null = null;
   let set: number | null = null;
+  let outdoor: number | null = null;
   let power: boolean | null = null;
   let name = "";
   let buildingId: number | null = null;
@@ -240,9 +252,10 @@ function parseDeviceState(body: unknown, deviceId: number) {
     const f = readMelFields(dev);
     if (f.room != null) room = f.room;
     if (f.set != null) set = f.set;
+    if (f.outdoor != null) outdoor = f.outdoor;
     if (f.power != null) power = f.power;
   });
-  return { room, set, power, name, buildingId };
+  return { room, set, outdoor, power, name, buildingId };
 }
 
 async function melDeviceGet(contextKey: string, buildingId: number, deviceId: number) {
@@ -304,6 +317,7 @@ async function readState(cred: MelCred) {
     if (extra) {
       if (extra.room != null) st.room = extra.room;
       if (extra.set != null) st.set = extra.set;
+      if (extra.outdoor != null) st.outdoor = extra.outdoor;
       if (extra.power != null) st.power = extra.power;
       if (extra.name) st.name = extra.name;
     }
@@ -317,6 +331,7 @@ async function readState(cred: MelCred) {
     device_name: st.name || cred.device_name || "Chauffage",
     room: st.room,
     set: st.set,
+    outdoor: st.outdoor,
     power: st.power,
     label: st.power === false ? "Arrêt" : st.set != null ? `${String(st.set).replace(".", ",")} °C consigne` : st.room != null ? `${String(st.room).replace(".", ",")} °C pièce` : "En ligne"
   };

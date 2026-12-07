@@ -30,15 +30,48 @@ const catFreqLabel = d => (CAT_FREQS.find(f => f[0] === d) || [0, `Tous les ${d}
 
 // the whole catalogue, read from the Carnet
 function catData() {
-  return cj(`(()=>{const cats=[];const mine=menu.daily||[];
+  const C = cj(`(()=>{const cats=[];const mine=menu.daily||[];
     const loose=mine.filter(t=>!DAILY.some(([g])=>g===dailyCat(t)));if(loose.length)cats.push(["Mes produits",loose]);
     for(const[g,its]of DAILY){const l=[...its.filter(t=>!dailyHidden(t)),...mine.filter(t=>dailyCat(t)===g)];if(l.length)cats.push([g,l]);}
     const nk2=s=>String(s||"").trim().toLowerCase(),inList=new Set((menu.extras||[]).map(x=>nk2(x.t)));
     return{cats,own:mine,builtin:DAILY.flatMap(x=>x[1]),hidden:(menu.dailyHidden||[]).filter(t=>!mine.includes(t)&&DAILY.some(([,its])=>its.includes(t))),inList:[...inList],fav:menu.dailyFav||[],freq:menu.dailyFreq||{},emoji:menu.dailyEmoji||{},snooze:menu.dailySnooze||{},no:menu.dailyFreqNo||[],
       buy:menu.buyLog||{},trips:(menu.trips||[]).map(t=>({d:t.d,got:(t.got||[]).map(g=>nk2(g.n))}))};})()`);
+  try {
+    if (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.names === "function") {
+      const live = mzShopFav.names();
+      if (mzShopFav.tableReady && mzShopFav.tableReady()) C.fav = (live || []).slice();
+      else if (live && live.length) C.fav = live.slice();
+    }
+  } catch (_) {}
+  const seen = new Set((C.cats || []).flatMap(c => c[1] || []).map(catNk));
+  for (const t of C.fav || []) {
+    const k = catNk(t);
+    if (!k || seen.has(k)) continue;
+    let mes = (C.cats || []).find(c => c[0] === "Mes produits");
+    if (!mes) { mes = ["Mes produits", []]; C.cats = [mes].concat(C.cats || []); }
+    mes[1].push(t);
+    seen.add(k);
+  }
+  try {
+    const overlay = typeof cxOverlayShop === "function" ? cxOverlayShop() : ((typeof S !== "undefined" && Array.isArray(S.shop)) ? S.shop : []);
+    const fromOverlay = overlay.filter(r => {
+      const src = String(r && r.source || "");
+      return r && r.name && !src.startsWith("carnet:") && !src.startsWith("menu:");
+    }).map(r => catNk(r.name));
+    C.inList = [...new Set([...(C.inList || []), ...fromOverlay])];
+  } catch (_) {}
+  return C;
 }
-const catEmoji = (C, t, g) => { const n = window.IngredientEmoji?.normalize?.(t) || String(t).toLowerCase(); const k = Object.keys(C.emoji || {}).find(x => (window.IngredientEmoji?.normalize?.(x) || x.toLowerCase()) === n); return (k && C.emoji[k]) || window.IngredientEmoji?.get(t) && window.IngredientEmoji.get(t) !== "🛒" && window.IngredientEmoji.get(t) || (PROD_EMOJI.find(([re]) => re.test(t)) || [0, CAT_EMOJI[g] || "🛒"])[1]; };
-const catMark = t => window.IngredientEmoji?.html?.(t) || "🛒";
+const catEmoji = (C, t, g) => {
+  try { if (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.emojiOf === "function") { const e = mzShopFav.emojiOf(t); if (e) return e; } } catch (_) {}
+  const n = window.IngredientEmoji?.normalize?.(t) || String(t).toLowerCase();
+  const k = Object.keys(C.emoji || {}).find(x => (window.IngredientEmoji?.normalize?.(x) || x.toLowerCase()) === n);
+  return (k && C.emoji[k]) || window.IngredientEmoji?.get(t) && window.IngredientEmoji.get(t) !== "🛒" && window.IngredientEmoji.get(t) || (PROD_EMOJI.find(([re]) => re.test(t)) || [0, CAT_EMOJI[g] || "🛒"])[1];
+};
+const catMark = t => {
+  try { if (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.emojiOf === "function") { const e = mzShopFav.emojiOf(t); if (e) return e; } } catch (_) {}
+  return window.IngredientEmoji?.html?.(t) || "🛒";
+};
 // dates a product was bought: kept by the Carnet at « Courses terminées », plus the recent trips
 function buyDates(C, t) {
   const k = catNk(t), s = new Set(C.buy[k] || []);
@@ -88,20 +121,27 @@ function catDueHtml() {
 
 /* ---------- the catalogue window: compact rows, filters, one tap = on the list ---------- */
 function catSheet(keepScroll) {
+  if (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.load === "function" && mzShopFav.loaded && !mzShopFav.loaded()) {
+    const pending = mzShopFav.load();
+    if (!(mzShopFav.loaded && mzShopFav.loaded())) {
+      pending.then(function () { catSheet(keepScroll); }).catch(function () {});
+      return;
+    }
+  }
   const C = catData(), q = catNk(catQ), inList = new Set(C.inList), sc = keepScroll && $("#sheet").open ? $("#sheet").scrollTop : 0;
-  const all = C.cats.flatMap(c => c[1]), gOf = t => (C.cats.find(c => c[1].includes(t)) || ["Mes produits"])[0];
-  const favs = C.fav.filter(t => all.includes(t));
+  const all = C.cats.flatMap(c => c[1]), gOf = t => (C.cats.find(c => c[1].some(x => catNk(x) === catNk(t))) || ["Mes produits"])[0];
+  const favs = C.fav.filter(t => all.some(x => catNk(x) === catNk(t)));
   const row = t => { const on = inList.has(catNk(t)), f = C.freq[t], fav = favs.includes(t);
     return `<div class="cat-row ${on ? "on" : ""}"><button type="button" class="cat-rmain" data-act="catToggle" data-v="${esc(t)}" aria-pressed="${on}"><span class="cat-rem">${catMark(t)}</span><span class="cat-rnm">${esc(t)}${fav ? ' <span class="cat-rfav" aria-label="favori">★</span>' : ""}${f ? `<small>🔁 ${esc(catFreqLabel(f).toLowerCase())}</small>` : ""}</span><span class="cat-rchk" aria-hidden="true">${on ? "✓" : "+"}</span></button>
       <button type="button" class="cat-rmore" data-act="catProd" data-v="${esc(t)}" data-g="${esc(gOf(t))}" aria-label="Modifier ${esc(t)}">⋯</button></div>`; };
   const list = l => `<div class="cat-list">${l.map(row).join("")}</div>`;
   const chip = (v, l) => `<button type="button" class="chip" data-act="catFilter" data-v="${esc(v)}" aria-pressed="${catF === v}">${l}</button>`;
   let body = `<div class="cat-top"><input class="input" id="catQ" type="search" placeholder="Chercher un produit" value="${esc(catQ)}" autocomplete="off">
-    <div class="chips cat-filters">${chip("", "Tout")}${favs.length ? chip("fav", "⭐ Favoris") : ""}${chip("list", `Dans ma liste (${C.inList.length})`)}${C.cats.map(([g]) => chip("g:" + g, `${CAT_EMOJI[g] || "🛒"} ${esc(g)}`)).join("")}</div></div>`;
+    <div class="chips cat-filters">${chip("", "Tout")}${chip("fav", "⭐ Favoris")}${chip("list", `Dans ma liste (${C.inList.length})`)}${C.cats.map(([g]) => chip("g:" + g, `${CAT_EMOJI[g] || "🛒"} ${esc(g)}`)).join("")}</div></div>`;
   if (q) {
     const l = all.filter(t => catNk(t).includes(q));
     body += l.length ? list(l) : `<p class="muted" style="margin-top:12px">Aucun produit « ${esc(catQ)} ». <button class="linkbtn" data-act="catNew">Le créer</button></p>`;
-  } else if (catF === "fav") body += list(favs);
+  } else if (catF === "fav") body += favs.length ? list(favs) : `<p class="muted" style="margin-top:12px">Aucun favori pour l'instant. Créez-en un avec « + Nouveau produit ».</p>`;
   else if (catF === "list") { const l = all.filter(t => inList.has(catNk(t))); body += l.length ? list(l) : `<p class="muted" style="margin-top:12px">Rien du catalogue dans la liste pour l'instant.</p>`; }
   else if (catF.startsWith("g:")) { const g = catF.slice(2), c = C.cats.find(x => x[0] === g); body += c ? list(c[1]) : ""; }
   else {
@@ -110,7 +150,8 @@ function catSheet(keepScroll) {
     if (C.hidden.length) body += `<details class="cat-hidden"><summary class="muted small">Produits masqués (${C.hidden.length})</summary><div class="cat-list">${C.hidden.map(t => `<div class="cat-row"><span class="cat-rmain" style="cursor:default"><span class="cat-rem">${catMark(t)}</span><span class="cat-rnm muted">${esc(t)}</span></span><button type="button" class="btn small" data-act="catUnhide" data-v="${esc(t)}" style="margin-right:8px">Remettre</button></div>`).join("")}</div></details>`;
   }
   const n = C.inList.length;
-  openSheet("Catalogue", body + `<div style="height:16px"></div><div class="sheet-sticky btns"><button class="btn" data-act="catNew">+ Nouveau produit</button><button class="btn primary" data-act="closeSheet" style="flex:1">Terminé · ${n} dans la liste</button></div>`);
+  const due = typeof catDueHtml === "function" ? catDueHtml() : "";
+  openSheet("Catalogue", due + body + `<div style="height:16px"></div><div class="sheet-sticky btns"><button class="btn" data-act="catNew">+ Nouveau produit</button><button class="btn primary" data-act="closeSheet" style="flex:1">Terminé · ${n} dans la liste</button></div>`);
   if (keepScroll) $("#sheet").scrollTop = sc;
 }
 function catProdSheet(t, g) {
@@ -154,24 +195,82 @@ function catNewSheet() {
   const C = catData();
   openSheet("Nouveau produit", `<form data-form="catNew">
     <label class="field"><span class="label">Nom</span><input class="input" name="name" required maxlength="60" value="${esc(catQ)}" placeholder="Ex. Croquettes du chat"></label>
+    <label class="field"><span class="label">Icône</span><div class="inline" style="gap:10px"><input class="input" name="emoji" id="catNewEm" value="" maxlength="8" style="width:70px;text-align:center;font-size:24px;flex:none" aria-label="Icône du produit"><button type="button" class="btn" data-act="catEmojiCategories">🎨 Choisir une icône</button></div></label>
     <label class="field"><span class="label">Catégorie</span><select class="input" name="cat">${["Mes produits", ...C.cats.map(c => c[0]).filter(x => x !== "Mes produits")].map(c => `<option>${esc(c)}</option>`).join("")}</select></label>
     <label class="inline" style="gap:8px;margin-top:6px"><input type="checkbox" name="fav" checked> ⭐ En favori</label>
-    <label class="inline" style="gap:8px;margin-top:6px"><input type="checkbox" name="add" checked> Ajouter tout de suite à la liste</label>
+    <label class="inline" style="gap:8px;margin-top:6px"><input type="checkbox" name="add"> Ajouter tout de suite à la liste</label>
     <div class="sheet-sticky btns"><button type="button" class="btn" data-act="catBack">← Catalogue</button><button class="btn primary" type="submit" style="flex:1">Créer</button></div></form>`);
 }
 // add / take off the list (the Carnet's « En plus » articles)
-const catAdd = t => cev(`(()=>{const t=${JSON.stringify(t)};if(inExtras(t)<0)menu.extras=[...(menu.extras||[]),{t,done:false}];saveMenu();})()`);
-const catToggle = t => cev(`(()=>{const t=${JSON.stringify(t)},i=inExtras(t);if(i>=0){menu.extras=menu.extras.filter((x,j)=>j!==i);}else menu.extras=[...(menu.extras||[]),{t,done:false}];saveMenu();return i<0;})()`);
+function catShopPayload(t) {
+  const name = String(t || "").trim().slice(0, 80);
+  return {
+    name,
+    qty: "",
+    unit: "",
+    done: false,
+    aisle: typeof cxGuess === "function" ? cxGuess(name) : "Divers",
+    source: "x"
+  };
+}
+async function catAdd(t) {
+  const name = String(t || "").trim().slice(0, 80);
+  if (!name) return { ok: false, message: "Nom vide" };
+  try {
+    const overlay = typeof cxOverlayShop === "function" ? cxOverlayShop() : ((typeof S !== "undefined" && S.shop) || []);
+    const n = catNk(name);
+    if (overlay.some(r => r && catNk(r.name) === n && !String(r.source || "").startsWith("carnet:") && !String(r.source || "").startsWith("menu:"))) {
+      return { ok: true, duplicate: true, message: "« " + name + " » est déjà dans la liste." };
+    }
+  } catch (e) {}
+  try { if (typeof cxTouched !== "undefined" && cxTouched && typeof cxTouched.set === "function") cxTouched.set("x:" + catNk(name), Date.now() + 8e3); } catch (e) {}
+  try { if (typeof mzMarkOwnShopName === "function") mzMarkOwnShopName(name); } catch (e) {}
+  try { if (typeof cev === "function") cev(`if(typeof extraRemember==="function")extraRemember(${JSON.stringify(name)})`); } catch (e) {}
+  if (typeof add !== "function") return { ok: false, message: "Ajout indisponible" };
+  return add("shop", catShopPayload(name));
+}
+async function catToggle(t) {
+  const overlay = typeof cxOverlayShop === "function" ? cxOverlayShop() : ((typeof S !== "undefined" && S.shop) || []);
+  const n = String(t || "").trim().toLowerCase();
+  const row = overlay.find(r => r && String(r.name || "").trim().toLowerCase() === n && !String(r.source || "").startsWith("carnet:") && !String(r.source || "").startsWith("menu:"));
+  if (row) {
+    try { if (typeof cev === "function") cev(`if(typeof extraForget==="function")extraForget(${JSON.stringify(t)})`); } catch (e) {}
+    if (typeof mzDropShopExtra === "function") return mzDropShopExtra(t);
+    return { ok: true };
+  }
+  return catAdd(t);
+}
 const catSet = (field, key, val) => cev(`(()=>{const o=Object.assign({},menu[${JSON.stringify(field)}]);if(${JSON.stringify(val)}===null)delete o[${JSON.stringify(key)}];else o[${JSON.stringify(key)}]=${JSON.stringify(val)};menu[${JSON.stringify(field)}]=o;saveMenu();})()`);
 
 const CAT_ACTS = ["catFilter", "catEmojiPick", "catEmojiCategories", "catDel", "catDelYes", "catDelNo", "catUnhide", "catOpen", "catToggle", "catFav", "catProd", "catBack", "catNew", "catFreqPick", "catAdd", "catDueAll", "catSnooze", "catGuessYes", "catGuessNo"];
 document.addEventListener("click", e => {
-  const b = e.target.closest("[data-act]"); if (!b || !CAT_ACTS.includes(b.dataset.act) || !CK.ready) return;
+  const b = e.target.closest("[data-act]"); if (!b || !CAT_ACTS.includes(b.dataset.act)) return;
   const a = b.dataset.act, v = b.dataset.v;
+  const needsCarnet = a !== "catAdd" && a !== "catFav";
+  if (needsCarnet && typeof CK !== "undefined" && !CK.ready) {
+    if (a === "catOpen") {
+      const fav = (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.html === "function") ? mzShopFav.html() : "";
+      try {
+        if (typeof openSheet === "function") openSheet("Catalogue et favoris", (fav || "<p class=\"muted\">Aucun favori chargé pour l'instant.</p>") + "<p class=\"muted small\">Le catalogue du Carnet charge encore. Les favoris du foyer sont déjà disponibles.</p>");
+        else if (typeof toast === "function") toast("Le catalogue se charge encore. Réessayez dans un instant.");
+      } catch (_) {}
+    }
+    return;
+  }
   switch (a) {
-    case "catOpen": catQ = ""; catF = ""; catSheet(); break;
+    case "catOpen": catQ = ""; catF = v === "fav" ? "fav" : ""; catSheet(); break;
     case "catFilter": catF = v; catQ = ""; catSheet(); break;
-    case "catEmojiCategories": { const name=sheetCtx.catT; window.IngredientEmoji?.pick(name,()=>{const em=window.IngredientEmoji.get(name);const field=$("#catEm");if(field)field.value=em;catSet("dailyEmoji",name,em);}); break; }
+    case "catEmojiCategories": {
+      const nameField = document.querySelector("form[data-form=catNew] [name=name], form[data-form=catProd] [name=name]");
+      const name = (sheetCtx.catT || (nameField && nameField.value) || "").trim() || "article";
+      window.IngredientEmoji?.pick(name, () => {
+        const em = window.IngredientEmoji.get(name);
+        const field = $("#catEm") || $("#catNewEm");
+        if (field) field.value = em;
+        if (sheetCtx.catT) catSet("dailyEmoji", name, em);
+      });
+      break;
+    }
     case "catEmojiPick": { const i = $("#catEm"); if (i) i.value = v; b.parentElement.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", x === b)); break; }
     case "catDel": catDelAsk = true; catProdSheet(sheetCtx.catT, sheetCtx.catG); $("#sheet").scrollTop = $("#sheet").scrollHeight; break;
     case "catDelNo": catDelAsk = false; catProdSheet(sheetCtx.catT, sheetCtx.catG); break;
@@ -183,20 +282,51 @@ document.addEventListener("click", e => {
         menu.dailyFav=(menu.dailyFav||[]).filter(x=>x!==t);
         for(const f of["dailyFreq","dailySnooze"]){const o=Object.assign({},menu[f]);delete o[t];menu[f]=o;}
         if(${rm})menu.extras=(menu.extras||[]).filter(x=>nk(x.t)!==nk(t));saveMenu();})()`);
-      toast(`${t} retiré du catalogue${rm ? " et de la liste" : ""}.`); catSheet(); render(); break;
+      toast(`${t} retiré du catalogue${rm ? " et de la liste" : ""}.`); catSheet(); pending = true; break;
     }
     case "catUnhide": cev(`(()=>{menu.dailyHidden=(menu.dailyHidden||[]).filter(x=>x!==${JSON.stringify(v)});saveMenu();})()`); toast(`${v} remis dans le catalogue.`); catSheet(true); break;
-    case "catToggle": catToggle(v); catSheet(true); render(); break;
-    case "catFav": cev(`(()=>{const t=${JSON.stringify(v)},l=menu.dailyFav||[];menu.dailyFav=l.includes(t)?l.filter(x=>x!==t):[...l,t];saveMenu();})()`); catSheet(true); break;
+    case "catToggle":
+      catToggle(v).then(r => {
+        if (!r || r.ok === false) toast((r && r.message) || "Modification de la liste refusée");
+        catSheet(true);
+        pending = true;
+      });
+      break;
+    case "catFav":
+      if (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.toggle === "function") {
+        mzShopFav.toggle(v).then(r => {
+          if (!r || r.ok === false) toast((r && r.message) || "Favori non enregistré");
+          catSheet(true);
+          pending = true;
+        });
+      }
+      break;
     case "catProd": catDelAsk = false; catProdSheet(v, b.dataset.g); break;
     case "catBack": catSheet(); break;
     case "catNew": catNewSheet(); break;
     case "catFreqPick": { const f = b.closest("form"); f.querySelector("[name=freq]").value = v; f.querySelector("[name=days]").value = ""; f.querySelectorAll("[data-act=catFreqPick]").forEach(x => x.setAttribute("aria-pressed", x === b)); break; }
-    case "catAdd": catAdd(v); render(); toast(`${v} ajouté à la liste.`); break;
-    case "catDueAll": { const C = catData(), due = catDue(C); due.forEach(x => catAdd(x.t)); render(); toast(`${due.length} produit${due.length > 1 ? "s" : ""} ajouté${due.length > 1 ? "s" : ""} à la liste.`); break; }
-    case "catSnooze": { const C = catData(), f = C.freq[v] || 7; catSet("dailySnooze", v, addDays(today(), Math.max(2, Math.round(f / 2)))); render(); toast("Reproposé plus tard."); break; }
-    case "catGuessYes": catSet("dailyFreq", v, +b.dataset.f); render(); toast(`${v} : 🔁 ${catFreqLabel(+b.dataset.f).toLowerCase()}.`); break;
-    case "catGuessNo": cev(`(()=>{menu.dailyFreqNo=[...new Set([...(menu.dailyFreqNo||[]),${JSON.stringify(v)}])];saveMenu();})()`); render(); break;
+    case "catAdd":
+      catAdd(v).then(r => {
+        catSheet(true);
+        pending = true;
+        if (r && r.duplicate) toast(r.message || `${v} est déjà dans la liste.`);
+        else if (r && r.ok !== false) toast(`${v} ajouté à la liste.`);
+        else toast((r && r.message) || `${v} n'a pas été ajouté.`);
+      });
+      break;
+    case "catDueAll": {
+      const C = catData(), due = catDue(C);
+      Promise.all(due.map(x => catAdd(x.t))).then(rs => {
+        const n = rs.filter(r => r && r.ok !== false).length;
+        catSheet(true);
+        pending = true;
+        toast(n ? `${n} produit${n > 1 ? "s" : ""} ajouté${n > 1 ? "s" : ""} à la liste.` : "Aucun produit n'a été ajouté.");
+      });
+      break;
+    }
+    case "catSnooze": { const C = catData(), f = C.freq[v] || 7; catSet("dailySnooze", v, addDays(today(), Math.max(2, Math.round(f / 2)))); catSheet(true); pending = true; toast("Reproposé plus tard."); break; }
+    case "catGuessYes": catSet("dailyFreq", v, +b.dataset.f); catSheet(true); pending = true; toast(`${v} : 🔁 ${catFreqLabel(+b.dataset.f).toLowerCase()}.`); break;
+    case "catGuessNo": cev(`(()=>{menu.dailyFreqNo=[...new Set([...(menu.dailyFreqNo||[]),${JSON.stringify(v)}])];saveMenu();})()`); catSheet(true); pending = true; break;
   }
 });
 document.addEventListener("input", e => {
@@ -213,15 +343,50 @@ document.addEventListener("submit", e => {
     const r = catRename(t, nn, fd.cat || sheetCtx.catG || "Mes produits");
     if (r === "exists") { toast(`« ${nn} » existe déjà dans le catalogue.`); return; }
     catSet("dailyFreq", nn, freq > 0 ? Math.min(365, freq) : null);
-    if (fd.emoji && fd.emoji.trim()) catSet("dailyEmoji", nn, fd.emoji.trim());
-    cev(`(()=>{const t=${JSON.stringify(nn)},l=menu.dailyFav||[];menu.dailyFav=${!!fd.fav}?(l.includes(t)?l:[...l,t]):l.filter(x=>x!==t);saveMenu();})()`);
-    toast(nn !== t ? `Renommé en « ${nn} ».` : "Produit enregistré."); catSheet(); render();
+    if (fd.emoji && fd.emoji.trim()) {
+      catSet("dailyEmoji", nn, fd.emoji.trim());
+      try {
+        if (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.setEmoji === "function") {
+          Promise.resolve(mzShopFav.setEmoji(nn, fd.emoji.trim())).then(r => {
+            if (r && r.ok === false) toast((r && r.message) || "Icône non enregistrée");
+          }).catch(() => {});
+        }
+      } catch (_) {}
+    }
+    if (typeof mzShopFav !== "undefined" && mzShopFav) {
+      const want = !!fd.fav, on = mzShopFav.has(nn);
+      if (want !== on) mzShopFav.toggle(nn).then(r => { if (!r || r.ok === false) toast((r && r.message) || "Favori non enregistré"); });
+    }
+    toast(nn !== t ? `Renommé en « ${nn} ».` : "Produit enregistré."); catSheet(); pending = true;
   } else {
     const t = (fd.name || "").trim(); if (!t) return;
     cev(`(()=>{const t=${JSON.stringify(t)},g=${JSON.stringify(fd.cat || "Mes produits")};const all=[...(menu.daily||[]),...DAILY.flatMap(x=>x[1])];
       if(!all.some(x=>nk(x)===nk(t))){menu.daily=[...(menu.daily||[]),t];if(g!=="Mes produits")menu.dailyCat=Object.assign({},menu.dailyCat,{[t]:g});}
-      if(${!!fd.fav})menu.dailyFav=[...new Set([...(menu.dailyFav||[]),t])];
-      if(${!!fd.add}&&inExtras(t)<0)menu.extras=[...(menu.extras||[]),{t,done:false}];saveMenu();})()`);
-    catQ = ""; toast(`${t} ajouté au catalogue.`); catSheet(); render();
+      saveMenu();})()`);
+    const afterCreate = () => { catQ = ""; catSheet(); pending = true; };
+    const em = String(fd.emoji || "").trim();
+    if (em) {
+      try { catSet("dailyEmoji", t, em); } catch (_) {}
+    }
+    const finishFav = () => {
+      if (typeof mzShopFav === "undefined" || !mzShopFav) { afterCreate(); return; }
+      const p = fd.fav && typeof mzShopFav.add === "function" ? mzShopFav.add(t) : Promise.resolve({ ok: true });
+      p.then(r => {
+        if (fd.fav && r && r.ok === false) toast((r && r.message) || "Favori non enregistré");
+        if (em && typeof mzShopFav.setEmoji === "function") Promise.resolve(mzShopFav.setEmoji(t, em)).catch(() => {});
+        afterCreate();
+      });
+    };
+    if (fd.add) {
+      catAdd(t).then(r => {
+        if (r && r.duplicate) toast(`${t} ajouté au catalogue. Déjà dans la liste.`);
+        else if (r && r.ok !== false) toast(`${t} ajouté au catalogue et à la liste.`);
+        else toast(`${t} ajouté au catalogue. ` + ((r && r.message) || "Pas ajouté aux courses."));
+        finishFav();
+      });
+    } else {
+      toast(`${t} ajouté au catalogue.`);
+      finishFav();
+    }
   }
 });

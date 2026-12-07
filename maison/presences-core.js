@@ -140,7 +140,8 @@
     if (kind === "permanent") return s === "abs" ? "absence" : s === "other" ? "ignore" : "ambig";
     if (kind === "relais") {
       if (isDeparture(ev.title)) return "departure";
-      return s === "only" || s === "rel" ? "presence" : "ambig";
+      if (isArrival(ev.title) || s === "only" || s === "rel") return "presence";
+      return "ambig";
     }
     return "ignore";
   }
@@ -211,12 +212,12 @@
     }
     return r;
   }
-  // enfants à afficher sur une période : actifs, plus les archivés qui avaient un accueil pendant cette période
+  // Enfants à afficher sur une période : ceux dont une période d'accueil recouvre ces jours
+  // (y compris archivés, pour l'historique). Une date de fin retire l'enfant des mois suivants.
   function childrenFor(ix, from, to) {
-    return ix.children.filter(c => {
-      const ov = (ix.periods.get(c.id) || []).some(p => p.start_day <= to && (!p.end_day || p.end_day >= from));
-      return c.archived ? ov : true;
-    });
+    return ix.children.filter(c =>
+      (ix.periods.get(c.id) || []).some(p => p.start_day <= to && (!p.end_day || p.end_day >= from))
+    );
   }
   const ambiguous = (ix, from, to) => {
     const out = [];

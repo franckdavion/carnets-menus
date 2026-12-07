@@ -8,8 +8,7 @@ export function originOk(origin: string) {
   if (!origin) return false;
   try {
     const h = new URL(origin).hostname.toLowerCase();
-    return h === "franckdavion.github.io"
-      || h === "carnets-menus.vercel.app"
+    return h === "carnets-menus.vercel.app"
       || h === "carnets-menus-franckdavion.vercel.app"
       || /^carnets-menus-[a-z0-9]+-franckdavion\.vercel\.app$/.test(h)
       || h === "localhost" || h === "127.0.0.1" || h === "192.168.0.146";
@@ -24,7 +23,6 @@ export const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 export const admin = createClient(sbUrl, service, { auth: { persistSession: false } });
 
 export const ALLOWED = new Set([
-  "https://franckdavion.github.io",
   "http://192.168.0.146:8765",
   "http://127.0.0.1:8765",
   "http://localhost:8765",
@@ -162,7 +160,7 @@ export function logDreameDiag(event: string, payload: Record<string, unknown>) {
 export function cors(req: Request) {
   const origin = req.headers.get("Origin") || "";
   return {
-    "Access-Control-Allow-Origin": originOk(origin) ? origin : "https://franckdavion.github.io",
+    "Access-Control-Allow-Origin": originOk(origin) ? origin : "https://carnets-menus.vercel.app",
     "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Max-Age": "86400",

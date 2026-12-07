@@ -201,7 +201,7 @@ function dissocCheck(fams){
 }
 function recipeDissoc(r){return dissocCheck(famsOf((r.ing||[]).map(i=>i.n)));}
 function mealDissoc(s){
-  const names=[];[s.id,s.entree,s.dessert].forEach(id=>{const r=id&&recipes[id];if(r)(r.ing||[]).forEach(i=>names.push(i.n));});
+  const names=[];[s.id,s.entree,s.dessert].forEach(id=>{const r=id&&rx(id);if(r)(r.ing||[]).forEach(i=>names.push(i.n));});
   (s.extra||[]).forEach(x=>names.push(x));
   return dissocCheck(famsOf(names));
 }
@@ -313,9 +313,51 @@ function wPhotoSrc(w){const m=wPhotos();if(m[w.id])return m[w.id];
   return"";}
 /* ---------- recipe photos: taken or chosen on the phone, kept small here and copied to the private data repository ---------- */
 const RPH="cm_rphotos";
-function rPhotos(){return LS.get(RPH,{});}
-function saveRPhoto(id,data){const m=rPhotos();if(data)m[id]=data;else delete m[id];let keys=Object.keys(m);
-  for(;;){try{localStorage.setItem(RPH,JSON.stringify(m));break;}catch(e){if(keys.length<=1)break;delete m[keys.shift()];keys=Object.keys(m);}}}
+const rPhotoMem={};
+function rPhotoIdbOpen(){
+  return new Promise((ok,ko)=>{
+    try{
+      const req=indexedDB.open("cm-rphotos-idb-v1",1);
+      req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains("ph"))req.result.createObjectStore("ph");};
+      req.onerror=()=>ko(req.error);
+      req.onsuccess=()=>ok(req.result);
+    }catch(e){ko(e);}
+  });
+}
+function rPhotoIdbPut(id,data){
+  return rPhotoIdbOpen().then(db=>new Promise((ok,ko)=>{
+    const tx=db.transaction("ph","readwrite"),st=tx.objectStore("ph");
+    const r=data?st.put(data,id):st.delete(id);
+    r.onsuccess=()=>ok();r.onerror=()=>ko(r.error);
+  })).catch(()=>{});
+}
+function rPhotoIdbGet(id){
+  return rPhotoIdbOpen().then(db=>new Promise((ok,ko)=>{
+    const r=db.transaction("ph","readonly").objectStore("ph").get(id);
+    r.onsuccess=()=>ok(r.result||"");r.onerror=()=>ko(r.error);
+  })).catch(()=>"");
+}
+function rPhotos(){return Object.assign({},LS.get(RPH,{}),rPhotoMem);}
+function saveRPhoto(id,data,opts){
+  if(data)rPhotoMem[id]=data;else delete rPhotoMem[id];
+  rPhotoIdbPut(id,data||null);
+  const m=Object.assign({},LS.get(RPH,{}));
+  if(data)m[id]=data;else delete m[id];
+  try{localStorage.setItem(RPH,JSON.stringify(m));}
+  catch(e){try{const only={};if(data)only[id]=data;localStorage.setItem(RPH,JSON.stringify(only));}catch(x){}}
+  if(!(opts&&opts.skipCloud)&&typeof cloudNow==="function")try{cloudNow();}catch(e){}
+}
+let rPhotoHydrated=false;
+function rPhotoIdbHydrate(){
+  if(rPhotoHydrated)return;
+  rPhotoHydrated=true;
+  rPhotoIdbOpen().then(db=>new Promise(ok=>{
+    const r=db.transaction("ph","readonly").objectStore("ph").openCursor();
+    r.onsuccess=()=>{const c=r.result;if(!c){ok();return;}if(c.value)rPhotoMem[c.key]=c.value;c.continue();};
+    r.onerror=()=>ok();
+  })).then(()=>{if(typeof render==="function")render();}).catch(()=>{});
+}
+rPhotoIdbHydrate();
 const rFetching=new Set();
 /* matching photo: Wikipedia / Commons / Openverse, then relevance score (carnet-photos.js) */
 const AUTOPH="cm_autoph6";try{["cm_autoph","cm_autoph2","cm_autoph3","cm_autoph4","cm_autoph5"].forEach(k=>localStorage.removeItem(k));}catch(e){}
@@ -428,17 +470,22 @@ document.addEventListener("error",e=>{const im=e.target;if(!im||im.tagName!=="IM
 const rejected=r=>new Set((r&&r.noPh)||[]);
 let autoPickT=null;function autoPickSave(){clearTimeout(autoPickT);autoPickT=setTimeout(()=>{LS.set("cm_recipes",recipes);cloudSoon();},3000);}
 function autoPhoto(id){const r=recipes[id],nope=rejected(r),l=autoList(id).filter(x=>x&&x.u&&!nope.has(x.u)&&autoPickOk(r,x.u));if(!l.length)return null;return l[(Number(r.autoIdx)||0)%l.length];}
+function rPhotoFallback(id,r){
+  const sp=LS.get("cm_sh_photos",{})[id];if(sp)return sp.u;
+  if(r.pick&&r.pick.u)return r.pick.u;
+  if(r.image&&!LS.get("cm_badimg",{})[id])return r.image;
+  if(r.noAuto)return"";
+  if(r.autoPick&&autoPickOk(r,r.autoPick))return r.autoPick;
+  const a=autoPhoto(id);const onCloud=typeof cloudOn==="function"?cloudOn():false;if(a&&onCloud&&autoPickOk(r,a.u)&&r.autoPick!==a.u){r.autoPick=a.u;autoPickSave();}return a?a.u:"";
+}
 function rPhotoSrc(id){const r=recipes[id];if(!r)return"";
-  if(!r.photo){if(r.cloudPhoto)return r.cloudPhoto;
-    const sp=LS.get("cm_sh_photos",{})[id];if(sp)return sp.u;
-    if(r.pick&&r.pick.u)return r.pick.u;
-    if(r.image&&!LS.get("cm_badimg",{})[id])return r.image;
-    if(r.noAuto)return"";
-    if(r.autoPick&&autoPickOk(r,r.autoPick))return r.autoPick;
-    const a=autoPhoto(id);if(a&&cloudCarnet()&&autoPickOk(r,a.u)&&r.autoPick!==a.u){r.autoPick=a.u;autoPickSave();}return a?a.u:"";}
-  const m=rPhotos();if(m[id])return m[id];if(r.cloudPhoto)return r.cloudPhoto; // my photo, taken on another phone of the household
+  const m=rPhotos();
+  if(r.photo&&m[id])return m[id];
+  if(r.cloudPhoto)return r.cloudPhoto;
+  if(r.photo&&!rFetching.has("idb-"+id)){rFetching.add("idb-"+id);rPhotoIdbGet(id).then(d=>{if(d){rPhotoMem[id]=d;if(typeof render==="function")render();}});}
+  if(!r.photo)return rPhotoFallback(id,r);
   if(sync&&!rFetching.has(id)){rFetching.add(id);gh("GET",null,sync.repo,recipeDataPhotoPath(id)).then(x=>x.status===200?x.json():null).then(d=>{if(d&&d.content){saveRPhoto(id,"data:image/jpeg;base64,"+d.content.replace(/\s/g,""));render();}}).catch(()=>{});}
-  return"";}
+  return rPhotoFallback(id,r);}
 /* ---------- Recadrer: frame 3:2 like the recipe photo; drag, pinch / slider zoom, fill or whole photo, rotate ---------- */
 const CROP_W=780,CROP_H=520,ORIG="cm_rph_orig";
 let crop=null;
@@ -478,12 +525,48 @@ async function cropSave(){if(!crop)return;const c=crop,cv=document.createElement
 // a new photo (pasted, chosen, taken) first goes through "Recadrer"
 async function setRecipePhoto(id,file){if(!recipes[id]||!file)return;
   const url=URL.createObjectURL(file);try{await openCrop(id,url,true);}catch(e){toast("Cette image n'a pas pu être lue");}finally{setTimeout(()=>URL.revokeObjectURL(url),60000);}}
-async function storeRecipePhoto(id,data,quiet){const r=recipes[id];if(!r||!data)return;
-  try{saveRPhoto(id,data);saveRecipe(id,Object.assign({},r,{photo:Date.now()}));toast(quiet?"Photo recadrée":"Photo ajoutée à la recette");
+async function storeRecipePhoto(id,data,quiet,deferCloud){const r=recipes[id];if(!r||!data)return;
+  const defer=!!deferCloud;
+  try{saveRPhoto(id,data,defer?{skipCloud:true}:undefined);
+    const next=Object.assign({},r,{photo:Date.now()});
+    if(defer){recipes[id]=next;LS.set("cm_recipes",recipes);if(typeof render==="function")render();}
+    else saveRecipe(id,next);
+    toast(quiet?"Photo recadrée":"Photo ajoutée à la recette");
+    if(!defer&&typeof cloudNow==="function")try{cloudNow();}catch(e){}
     if(sync){try{const path=recipeDataPhotoPath(id);let sha;const g=await gh("GET",null,sync.repo,path);if(g.status===200)sha=(await g.json()).sha;
       await gh("PUT",Object.assign({message:"Photo de recette",content:data.split(",")[1]},sha?{sha}:{}),sync.repo,path);}catch(e){}}}
   catch(e){toast("Cette image n'a pas pu être lue");}}
 function removeRecipePhoto(id){const r=recipes[id];if(!r)return;saveRPhoto(id,null);const n=Object.assign({},r);delete n.photo;saveRecipe(id,n);toast("Photo retirée");}
+/* Maisonnée : enregistrement partagé (Storage + photo_path) avant confirmation visible côté foyer. */
+async function recipePhotoSaveShared(id,data){
+  const fail=(message,retry)=>Object.assign({ok:false,message:String(message||"Échec")},retry?{retry:true}:{});
+  if(!id||!data||!recipes[id]) return fail("Recette ou image absente.");
+  if(typeof cloudOn==="function"&&!cloudOn()) return fail("Connexion requise pour enregistrer la photo du foyer.");
+  const stampBefore=String(recipes[id].photo||"");
+  await storeRecipePhoto(id,data,true,true);
+  if(!recipes[id].photo||String(recipes[id].photo)===stampBefore&&!stampBefore) return fail("Cette image n'a pas pu être enregistrée.");
+  if(typeof cloudPush!=="function") return fail("Synchronisation indisponible.");
+  for(let i=0;i<120&&cloud&&cloud.busy;i++) await new Promise(r=>setTimeout(r,250));
+  if(cloud&&cloud.busy) return fail("Synchronisation déjà en cours. Réessayez dans quelques secondes.",true);
+  const beforeErr=(cloud&&cloud.lastErr?cloud.lastErr.slice():[]);
+  try{await cloudPush();}catch(e){return fail(e.message||"Envoi impossible",true);}
+  const errs=(cloud&&cloud.lastErr?cloud.lastErr:[]).filter(e=>beforeErr.indexOf(e)<0);
+  const label=recipes[id].name||id;
+  const photoErrs=errs.filter(e=>/photo/i.test(String(e))||String(e).indexOf(label)>=0);
+  if(photoErrs.length) return fail(photoErrs.join(" ; "),true);
+  const PH=LS.get("cm_cloud_photos",{})[id];
+  const r=recipes[id];
+  if(!r||!r.photo) return fail("Enregistrement local incomplet.");
+  if(!PH||String(PH.p)!==String(r.photo)) return fail("La photo n'a pas été confirmée sur le serveur.",true);
+  if(!cloud||!cloud.sb) return fail("Vérification serveur indisponible.",true);
+  const {data:row,error}=await cloud.sb.from("recipes").select("photo_path").eq("legacy_id",id).maybeSingle();
+  if(error) return fail("Vérification serveur : "+error.message,true);
+  if(!row||!row.photo_path) return fail("La référence photo n'est pas dans le carnet commun.",true);
+  let pp={};try{pp=JSON.parse(row.photo_path);}catch(e){pp={p:row.photo_path};}
+  if(!pp.p) return fail("Référence photo invalide sur le serveur.",true);
+  const otherSyncPending=!!LS.get("cm_cloud_dirty");
+  return {ok:true,url:typeof rPhotoSrc==="function"?rPhotoSrc(id):"",photo:String(r.photo),otherSyncPending};
+}
 document.addEventListener("change",e=>{const t=e.target;if(t&&t.classList&&t.classList.contains("rphoto-in")&&t.files&&t.files[0]){setRecipePhoto(t.dataset.id,t.files[0]);t.value="";$("#photoSheet").hidden=true;}});
 // small photo of a recipe for lists (suggestions, favourites, choosing a dish)
 function thumbHtml(id,cls){const r=recipes[id],s=r?rPhotoSrc(id):"";
@@ -648,7 +731,7 @@ const ROLE_FIELD={main:"id",entree:"entree",dessert:"dessert"};
 const ROLE_AS={main:"en plat",entree:"en entrée",dessert:"en dessert"};
 // a meal can hold a starter or dessert while its main dish is still to choose
 const hasSide=s=>!!s&&(!!recipes[s.entree]||!!recipes[s.dessert]||!!(s.extra||[]).length||!!s.left||!!s.note); // s.left = « 🥡 Restes », s.note = « ✏️ repas noté » (sans recette)
-const slotUsed=s=>!!s&&(!!recipes[s.id]||!!s.label||hasSide(s));
+const slotUsed=s=>!!s&&!s.__removed&&(typeof slotFilled==="function"?slotFilled(s):(!!s.id||!!s.label||hasSide(s)));
 function openAdd(id){
   const r=recipes[id];if(!r)return;addId=id;
   addRole=r.cat==="Dessert"?"dessert":(r.cat==="Entrée"&&!canMain(r))?"entree":"main"; // used on free meals
@@ -737,12 +820,12 @@ function undoRemove(){const u=undoStack.pop();if(!u)return;
 function removePart(k,part,i){
   const s=W()[k];if(!s||isPast(k))return;if(part==="main"&&s.lock){toast("Ce repas est dans les courses : retirez-le d'abord des courses");return;}
   const snap=snapshotSlot(k);let label="";
-  if(part==="main"){label=(recipes[s.id]||{}).name||"le plat";if(hasSide(s)){delete s.id;delete s.lock;}else delete W()[k];} // the starter and dessert stay
+  if(part==="main"){label=(recipes[s.id]||{}).name||"le plat";if(hasSide(s)){delete s.id;delete s.lock;}else if(typeof stampRemovedSlot==="function")stampRemovedSlot(W(),k);else delete W()[k];} // the starter and dessert stay
   else if(part==="entree"||part==="dessert"){label=(recipes[s[part]]||{}).name||part;delete s[part];}
   else if(part==="extra"){const xs=s.extra||[];label=xs[Number(i)]||"";xs.splice(Number(i),1);if(!xs.length)delete s.extra;}
   else if(part==="left"){label="les restes";delete s.left;delete s.keep;}
   else if(part==="note"){label=s.note||"le repas noté";delete s.note;delete s.keep;}
-  if(W()[k]&&!slotUsed(W()[k]))delete W()[k];
+  if(W()[k]&&!slotUsed(W()[k])){if(typeof stampRemovedSlot==="function")stampRemovedSlot(W(),k);else delete W()[k];}
   render();saveMenu();showUndo(label+" ("+slotLabel(k)+")",snap);
 }
 

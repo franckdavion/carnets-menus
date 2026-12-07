@@ -11,42 +11,160 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Maisonnée">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<link rel="manifest" href="manifest.json?v=20261109-vercel-home">
+<link rel="manifest" href="manifest.json?v=20261130-blank">
+<script>
+window.MZ_BUILD = "20261207g1";
+(function () {
+  // Garde-fou MAJ : compteur partagé index + app.js, une décision de reload par vague, pas de reload sur erreur réseau.
+  window.mzBuildGuard = (function () {
+    window.mzBuildReloadLock = false;
+    var MAX_RELOAD = 3;
+    var MIN_RELOAD_GAP_MS = 15000;
+    var CHECK_COOLDOWN_MS = 45000;
+    var FETCH_MS = 8000;
+    var BUILD_RE = /^[0-9a-zA-Z][0-9a-zA-Z._-]{2,80}$/;
+    var fetchFlight = null;
+    var decideTail = Promise.resolve();
+    var lastAutoCheckAt = 0;
+    function ssGet(k, d) { try { return sessionStorage.getItem(k); } catch (e) { return d; } }
+    function ssSet(k, v) { try { sessionStorage.setItem(k, v); } catch (e) {} }
+    function ssDel(k) { try { sessionStorage.removeItem(k); } catch (e) {} }
+    function parseBuild(raw) {
+      var t = String(raw == null ? "" : raw).replace(/\s+/g, "");
+      return t && BUILD_RE.test(t) ? t : "";
+    }
+    function fetchRemoteBuild() {
+      if (fetchFlight) return fetchFlight;
+      fetchFlight = (async function () {
+        var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, FETCH_MS) : null;
+        try {
+          var r = await fetch("build.txt", { cache: "no-store", signal: ctrl ? ctrl.signal : undefined });
+          if (!r || !r.ok) return "";
+          return parseBuild(await r.text());
+        } catch (e) {
+          return "";
+        } finally {
+          if (timer) clearTimeout(timer);
+          fetchFlight = null;
+        }
+      })();
+      return fetchFlight;
+    }
+    function pageBuild() {
+      try {
+        if (typeof window !== "undefined" && window.MZ_BUILD != null) return window.MZ_BUILD;
+        if (typeof globalThis !== "undefined" && globalThis.MZ_BUILD != null) return globalThis.MZ_BUILD;
+      } catch (e) {}
+      return "";
+    }
+    function maybeReload(remote, opts) {
+      opts = opts || {};
+      var local = parseBuild(pageBuild());
+      if (!remote || !local) return false;
+      if (remote === local) {
+        ssDel("mz_up");
+        ssDel("mz_up_at");
+        return false;
+      }
+      var n = Number(ssGet("mz_up", "0")) || 0;
+      if (n >= MAX_RELOAD) return false;
+      var now = Date.now();
+      var lastReload = Number(ssGet("mz_up_at", "0")) || 0;
+      if (lastReload && now - lastReload < MIN_RELOAD_GAP_MS) return false;
+      if (window.mzBuildReloadLock) return false;
+      window.mzBuildReloadLock = true;
+      ssSet("mz_up", String(n + 1));
+      ssSet("mz_up_at", String(now));
+      var u = new URL(location.href);
+      u.searchParams.set("mz", remote);
+      u.searchParams.set("_", String(now));
+      location.replace(u.pathname + u.search + u.hash);
+      return true;
+    }
+    async function runCheck(opts) {
+      opts = opts || {};
+      var remote;
+      if (opts.remotePreloaded !== undefined) {
+        remote = opts.remotePreloaded;
+      } else {
+        if (!opts.force) {
+          var now = Date.now();
+          if (lastAutoCheckAt && now - lastAutoCheckAt < CHECK_COOLDOWN_MS) return false;
+          lastAutoCheckAt = now;
+        }
+        remote = await fetchRemoteBuild();
+      }
+      var decision = decideTail.then(function () { return maybeReload(remote, opts); });
+      decideTail = decision.catch(function () { return false; });
+      return decision;
+    }
+    return { runCheck: runCheck, parseBuild: parseBuild, MAX_RELOAD: MAX_RELOAD };
+  })();
+  window.mzReloadIfBuildDiffers = function (raw) {
+    if (!window.mzBuildGuard) return Promise.resolve(false);
+    return window.mzBuildGuard.runCheck({ force: true, remotePreloaded: window.mzBuildGuard.parseBuild(raw) });
+  };
+  function bump() { window.mzBuildGuard.runCheck().catch(function () {}); }
+  bump();
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") bump();
+  });
+  window.addEventListener("pageshow", function (e) { if (e.persisted) bump(); });
+  if (!("serviceWorker" in navigator)) return;
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(function (reg) {
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") try { reg.update(); } catch (e) {}
+    });
+  }).catch(function () {});
+})();
+</script>
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
-<link rel="stylesheet" href="maison.css?v=20261115-bandy-journal-final">
+<link rel="stylesheet" href="maison.css?v=20261201-shopux3">
 <link rel="stylesheet" href="animal-card.css?v=20261113-card-scroll">
 <link rel="stylesheet" href="trajets-v2.css?v=20261105-trajets-v2-prod-1">
 <link rel="stylesheet" href="fonds-bibliotheque.css?v=20261106-iphone-full-v1">
 
 </head>
 <body>
-<div id="app"></div>
+<div id="app"><div class="welcome wrap"><p class="muted">Ouverture…</p></div></div>
 <dialog class="sheet" id="sheet" aria-labelledby="sheetTitle"><div class="sheet-in" id="sheetIn"></div></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script src="../public-site.js"></script>
 <script src="espace.js?v=20261106-keep-auth-v1"></script>
 <script src="push-config.js"></script>
-<script src="shared-constants.js?v=20261109-vercel-home"></script>
+<script src="shared-constants.js?v=20261207g1"></script>
 <script src="supabase/functions/_shared/cal.js"></script>
-<script src="meals-project.js?v=20261116"></script>
+<script src="ing-evt.js?v=20261205prod44"></script>
+<script src="meals-project.js?v=20261205prod44"></script>
 <script src="supabase/functions/_shared/google-reminders.js?v=20261112-reminders"></script>
-<script src="app.js?v=20261116-meals"></script>
-<script src="meals-sync.js?v=20261116"></script>
-<script src="essai-cartes.js?v=20261106-cartes-foyer-v1"></script>
-<script src="modules.js?v=20261115-galerie-albums"></script>
+<script src="cloud-first.js?v=20261130-cloud1"></script>
+<script src="ux.js?v=20261130-ux2"></script>
+<script src="../carnet-ledger.js?v=20261207c6"></script>
+<script src="../carnet-corrections.js?v=20261207e7"></script>
+<script src="app.js?v=20261207c6"></script>
+<script src="meals-sync.js?v=20261205prod44"></script>
+<script src="essai-cartes.js?v=20261127y"></script>
+<script src="gcal-sync.js?v=20261130-boot"></script>
+<script src="modules.js?v=20261207e6"></script>
 <script src="vendor/qrcode.min.js"></script>
-<script src="animaux-core.js?v=20261113-card-final"></script>
-<script src="animaux.js?v=20261115-deeplink-journal"></script>
+<script src="animaux-core.js?v=20261207g1"></script>
+<script src="animaux.js?v=20261207g1"></script>
 <script>try{sessionStorage.removeItem("mz_maj_attempts")}catch(e){}</script>
 <script src="../ingredient-arts.js"></script>
-<script src="../ingredient-emojis.js"></script>
-<script src="repas.js?v=20261116-move-prod"></script>
-<script src="courses.js?v=20261110-shop-hist"></script>
+<script src="../ingredient-emojis.js?v=20261201-e2e"></script>
+<script src="../carnet-copy-watch.js?v=20261130-copy"></script>
+<script src="../carnet-photos.js?v=20261112-photos"></script>
+<script src="recipe-photo.js?v=20261201-photo5"></script>
+<script src="repas.js?v=20261207g1"></script>
+<script src="courses.js?v=20261207c5"></script>
+<script src="shop-favorites.js?v=20261201-shopux1"></script>
 <script src="gtaches.js?v=20261109-gcal-domotique"></script>
-<script src="catalogue.js"></script>
-<script src="presences-core.js"></script>
+<script src="catalogue.js?v=20261201-shopux3"></script>
+<script src="presences-core.js?v=20261120-kids"></script>
 <script src="presences-trajets-core.js?v=20261105-trajets-v2-prod-1"></script>
-<script src="presences.js?v=20261105-trajets-refresh-v2"></script>
+<script src="presences.js?v=20261127y"></script>
 <script src="presences-trajets.js?v=20261105-trajet-agenda-retour-v1"></script>
 <script src="presences-export.js"></script>
 <script src="natif.js"></script>
@@ -98,9 +216,10 @@
     if (!field) return;
     if (sheet.open) {
       if (!sheet.contains(field)) return;
-      const r = field.getBoundingClientRect(), b = sheet.getBoundingClientRect();
-      if (r.bottom > b.bottom - 24) sheet.scrollTop += r.bottom - b.bottom + 24;
-      else if (r.top < b.top + 18) sheet.scrollTop -= b.top + 18 - r.top;
+      const sc = field.closest('.sheet-scroll') || sheet;
+      const r = field.getBoundingClientRect(), b = (sc === sheet ? sheet : sc).getBoundingClientRect();
+      if (r.bottom > b.bottom - 24) sc.scrollTop += r.bottom - b.bottom + 24;
+      else if (r.top < b.top + 18) sc.scrollTop -= b.top + 18 - r.top;
       return;
     }
     if (!root.classList.contains('mz-inline-keyboard')) return;
@@ -138,7 +257,8 @@
 })();
 </script>
 <script src="bandeau-jour.js"></script>
-<script src="accueil.js?v=20261113-animaux"></script>
+<script src="cm-exec-fingerprint.js?v=20261205prod48"></script>
+<script src="accueil.js?v=20261205prod44"></script>
 <script src="fonds-bibliotheque.js?v=20261106-iphone-full-v1"></script>
 <script defer src="../navigation-retour.js"></script>
 

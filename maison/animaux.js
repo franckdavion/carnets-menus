@@ -13,7 +13,9 @@
 
   const species = [["chien", "Chien"], ["chat", "Chat"], ["autre", "Autre"]];
   const statusLabel = s => s === "lost" ? "Perdu" : s === "found" ? "Retrouvé" : "À la maison";
-  function medalLink(token) { return C ? C.medalUrl(null, token) : "https://carnets-menus.vercel.app/a/" + token; }
+  function medalLink(token) {
+    return C ? C.medalUrl(null, token) : (window.cmPublicSite ? window.cmPublicSite.medalPublicUrl(token) : "/maison/animal.html?token=" + token);
+  }
   function activeMedal(petId) { return medals.find(m => m.pet_id === petId && m.active); }
 
   function whenParis(iso) {
@@ -111,7 +113,7 @@
 
   VIEWS.animaux = function () {
     if (mode === "cloud" && memberOk() && !asked) { asked = true; refresh(); }
-    if (mode !== "cloud") return `<div class="empty"><strong>Mes animaux</strong><br>Connectez le foyer pour partager les fiches et les médailles avec toute la famille.</div>`;
+    if (mode !== "cloud") return `<div class="empty"><strong>Mes animaux</strong><p>Les fiches, photos et médailles QR sont partagées dans le vrai foyer. La démo n’invente pas d’animal.</p><button type="button" class="btn primary" data-act="go" data-v="foyer">Ouvrir Ma famille</button></div>`;
     if (!memberOk()) return `<div class="empty"><strong>Accès foyer</strong><br>Seuls les membres rattachés au foyer voient les animaux.</div>`;
     const q = filter.trim().toLowerCase();
     const list = q ? pets.filter(p => (p.name + " " + p.breed + " " + p.species).toLowerCase().includes(q)) : pets;

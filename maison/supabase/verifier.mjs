@@ -41,13 +41,13 @@ ok("cache Maisonnée aligné", sw.includes("maison.css") && sw.includes("accueil
 const carnet = text(path.join(root, "index.html"));
 const carnetSw = text(path.join(root, "sw.js"));
 ok("Carnet découpé", carnet.includes('href="carnet.css"') && carnet.includes('src="carnet-calc.js"') && carnet.includes('src="carnet-cloud.js"') && carnet.includes('src="maison/pont.js"') && !carnet.includes('src="carnet.js"'));
-ok("cache Carnet aligné", carnetSw.includes("carnet.css") && carnetSw.includes("carnet-calc.js") && carnetSw.includes("carnet-courses.js") && carnetSw.includes("carnet-move.js") && carnetSw.includes("carnet-photos.js") && carnetSw.includes("carnet-v220"));
+ok("cache Carnet aligné", carnetSw.includes("carnet.css") && carnetSw.includes("carnet-calc.js") && carnetSw.includes("carnet-courses.js") && carnetSw.includes("carnet-move.js") && carnetSw.includes("carnet-photos.js") && carnetSw.includes("carnet-v246"));
 
 for (const name of ["ultimate.css", "ultimate.js", "ultimate-modules.js", "v3-icons-and-add-position.js", "presences.css", "design-stable.css"]) {
   ok("retiré " + name, !fs.existsSync(path.join(maison, name)));
 }
 ok("pas de copie d'octobre dans le site", !fs.existsSync(path.join(root, "version-23-octobre")) && !fs.existsSync(path.join(root, "version-etape-1")));
-ok("GitHub Pages publie le dossier _shared", fs.existsSync(path.join(root, ".nojekyll")));
+ok("site déployé sur Vercel (vercel.json)", fs.existsSync(path.join(root, "vercel.json")));
 ok("carnet.json hors du site", !fs.existsSync(path.join(root, "carnet.json")) && fs.existsSync(path.join(root, "..", "carnets-donnees", "carnet.json")));
 
 const secrets = ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT", "CRON_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"];

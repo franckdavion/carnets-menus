@@ -492,9 +492,16 @@ function apercuMaison(){
    vide.repas={k:slot==='midi'?'Ce midi':'Ce soir',t:nom===null?'Menu en cours de synchronisation':nom||'Rien de prévu',m:nom===null?'Synchronisation en cours':nom?'Au menu':'Choisir un plat',day:d,slot};
   }
   let reste=Array.isArray(S.shop)?S.shop.filter(x=>!x.done).length:0;
-  if(typeof isLinked==='function'&&isLinked()&&typeof mzShopTodoCount==='function'){const c=mzShopTodoCount();if(c!=null)reste=c;}
-  else if(typeof isLinked==='function'&&isLinked()&&typeof mzCarnetShopTodo==='function'){const c=mzCarnetShopTodo();if(c!=null)reste=c;}
-  vide.courses={k:'Liste de courses',t:reste?reste+(reste>1?' articles':' article'):'Liste vide',m:reste?'À acheter':'Rien à ajouter'};
+  if(typeof isLinked==='function'&&isLinked()&&typeof mzShopTodoCount==='function'){const c=mzShopTodoCount();if(c!=null)reste=c;else reste=null;}
+  else if(typeof isLinked==='function'&&isLinked())reste=null;
+  if(reste==null){
+    const ckErr=typeof CK!=='undefined'&&CK.err?String(CK.err).trim():'';
+    vide.courses=ckErr
+      ?{k:'Liste de courses',t:'Carnet indisponible',m:ckErr.length>72?ckErr.slice(0,72)+'…':ckErr}
+      :{k:'Liste de courses',t:'Chargement depuis le Carnet…',m:'Liste du Carnet'};
+  }else{
+    vide.courses={k:'Liste de courses',t:reste?reste+(reste>1?' articles':' article'):'Liste vide',m:reste?'À acheter':'Rien à ajouter'};
+  }
   const livre=(Array.isArray(S.recipes)&&S.recipes.length)?S.recipes:(typeof DEMO_RECIPES!=='undefined'?DEMO_RECIPES:[]);
   if(livre.length){const r=livre[jourAnnee(new Date())%livre.length];vide.recette={k:'Idée du jour',t:r.name||'Recette',m:r.time?r.time+' min':'Voir la fiche',id:r.legacy_id||r.id||''};}
  }catch(e){}
@@ -560,10 +567,14 @@ function render(){
         window.domScheduleState(!!first,changed=>{if(changed&&document.querySelector('main.view-home'))render()});
       }
     }
+    if(typeof window.domMelRefreshForHome==='function'){
+      window.domMelRefreshForHome(()=>{if(document.querySelector('main.view-home'))render();});
+    }
     const btn=(g,lab)=>g?`<button type="button" class="btn mn-gate-btn" data-dom-cmd="${esc(g.id)}" data-dom-action="Ouvrir" ${g.ready?'':'disabled'}>${lab}</button>`:'';
-    const probe=typeof gates.voiture?.temp==='number'
-      ?`<strong>Extérieur ${String(gates.voiture.temp).replace('.',',')} °C</strong>`
-      :`<strong>Extérieur</strong><small>Sonde du portail</small>`;
+    const outdoor=typeof window.domHomeOutdoorTemp==='function'?window.domHomeOutdoorTemp():null;
+    const probe=typeof outdoor==='number'
+      ?`<strong>Extérieur ${String(outdoor).replace('.',',')} °C</strong>`
+      :`<strong>Extérieur</strong>`;
     return wrap(k,`<div class="mn-card mn-card-domotique mn-card-split"><button type="button" class="mn-card-open" data-act="go" data-v="domotique">${tete}${probe}</button><div class="mn-card-gates">${btn(gates.pieton,'Piéton')}${btn(gates.voiture,'Voiture')}</div></div>`);
   }
   return wrap(k,`<button type="button" class="mn-card mn-card-${ton(k)}" data-act="go" data-v="${k}">${tete}${kicker?`<span class="mn-card-k">${esc(kicker)}</span>`:''}${corps}</button>`);
@@ -709,7 +720,7 @@ async function load(){
  render();
  window.maisonneeFondBibliotheque?.weatherChanged?.();
 }
-function init(){const app=document.querySelector('#app');if(!app)return;let homePaintQueued=false;new MutationObserver(()=>{if(!document.querySelector('main.view-home')||document.querySelector('#ultimate-dashboard'))return;if(homePaintQueued)return;homePaintQueued=true;requestAnimationFrame(()=>{homePaintQueued=false;if(document.querySelector('main.view-home')&&!document.querySelector('#ultimate-dashboard'))render()})}).observe(app,{childList:true});render();load();chargerEphemeride();setInterval(load,1800000);let lastDay=new Date().toDateString();setInterval(()=>{const day=new Date().toDateString();if(day!==lastDay){lastDay=day;chargerEphemeride();load()}},60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){const day=new Date().toDateString();if(day!==lastDay){lastDay=day;chargerEphemeride()}load()}})}
+function init(){const app=document.querySelector('#app');if(!app)return;let homePaintQueued=false;new MutationObserver(()=>{if(!document.querySelector('main.view-home')||document.querySelector('#ultimate-dashboard'))return;if(homePaintQueued)return;homePaintQueued=true;requestAnimationFrame(()=>{homePaintQueued=false;if(document.querySelector('main.view-home')&&!document.querySelector('#ultimate-dashboard'))render()})}).observe(app,{childList:true});render();load();chargerEphemeride();setInterval(load,1800000);let lastDay=new Date().toDateString();setInterval(()=>{const day=new Date().toDateString();if(day!==lastDay){lastDay=day;chargerEphemeride();load()}},60000);let visLoadT=null;document.addEventListener('visibilitychange',()=>{if(document.hidden)return;const day=new Date().toDateString();if(day!==lastDay){lastDay=day;chargerEphemeride()}clearTimeout(visLoadT);visLoadT=setTimeout(()=>{visLoadT=null;if(typeof window.mzLastLoadCloudAt==='number'&&Date.now()-window.mzLastLoadCloudAt<12000)return;load()},500)})}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
 })();
 

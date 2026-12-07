@@ -3,11 +3,13 @@
 Les tâches, l'agenda et les repas de la maison, partagés entre les membres du foyer.
 Nouvelle version du Carnet de menus, dans son propre dossier : le Carnet continue de fonctionner à côté.
 
+**Hébergement (2026)** : l'appli tourne sur [Vercel](https://carnets-menus.vercel.app/maison/). Les données partagées passent par **Supabase** (compte Carnet + foyer), plus par GitHub. Pour mettre en ligne une nouvelle version : `npm i -g vercel`, `vercel login`, puis depuis la racine du projet `vercel deploy --prod`. Dans Vercel › réglages du projet, vous pouvez **déconnecter GitHub** si vous ne l'utilisez plus.
+
 ## Mise en route (une seule fois)
 
 1. Ouvrir Supabase › SQL Editor › New query.
 2. Coller tout le contenu de `supabase/migrations/0001_foyer.sql`, puis Run.
-3. Ouvrir l'appli : `https://franckdavion.github.io/carnets-menus/maison/`
+3. Ouvrir l'appli : `https://carnets-menus.vercel.app/maison/`
 4. Se connecter avec le compte du Carnet de menus, puis « Créer un foyer ».
 5. Dans l'onglet Foyer, « Envoyer une invitation » aux autres membres.
 6. Pour la messagerie et la carte : coller aussi `supabase/migrations/0002_messages_positions.sql` (une seule fois).
@@ -66,8 +68,8 @@ Le Carnet a un bouton « 🏠 Maisonnée » en haut pour revenir.
 3. « Écran de consentement OAuth » (ou « Google Auth Platform ») : type **Externe**, nom « Maisonnée », votre e-mail.
    Dans « Audience » / « Utilisateurs test », ajouter les adresses Gmail qui se connecteront (vous, Christine…).
 4. « Identifiants » › « Créer des identifiants » › **ID client OAuth** › type **Application Web** :
-   - Origines JavaScript autorisées : `https://franckdavion.github.io`
-   - URI de redirection autorisés : `https://franckdavion.github.io/carnets-menus/maison/`
+   - Origines JavaScript autorisées : `https://carnets-menus.vercel.app`
+   - URI de redirection autorisés : `https://carnets-menus.vercel.app/maison/` (et l'URL de callback Supabase de la fonction `google-calendar`, si Google l'exige en plus)
 5. Copier l'**ID client** (il finit par `.apps.googleusercontent.com`) et le coller dans Maisonnée › Ma famille › Agenda Google.
 
 Chacun connecte ensuite son propre agenda sur son téléphone (lecture seule) : les événements Google ne sont visibles que sur ce téléphone.

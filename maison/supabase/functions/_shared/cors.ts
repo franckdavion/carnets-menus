@@ -1,5 +1,4 @@
 const STATIC = new Set([
-  "https://franckdavion.github.io",
   "http://192.168.0.146:8765",
   "http://192.168.0.146:8000",
   "http://127.0.0.1:8765",

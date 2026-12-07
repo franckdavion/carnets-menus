@@ -1,21 +1,61 @@
 /* ---------- accounts and cloud (Supabase): shared recipe book, private space per member, admin ---------- */
 const SB_URL="https://cluqleqbbidozpioekog.supabase.co",SB_KEY="sb_publishable_aqFMnHwdC6XpnuR3kQJqZQ_AJfMwJyS";
-const SHARED_F=["name","cat","cats","time","serves","ing","steps","image","tags","source"],PRIV_F=["fav","ratings","photo","pick","noAuto","autoIdx","noPh","viewServ","autoPick"];
-let cloud={sb:null,user:null,profile:null,admin:false,busy:false,members:null,msg:""},acctMode="login",cloudT=null;
+const SHARED_F=["name","cat","cats","time","serves","ing","steps","image","tags","source"],PRIV_F=["fav","ratings","photo","pick","noAuto","autoIdx","noPh","viewServ","autoPick","modes"];
+let cloud={sb:null,user:null,profile:null,admin:false,busy:false,members:null,msg:"",syncErr:"",initErr:""},acctMode="login",cloudT=null;
+let sheetBack=[], sheetPrev=new Set();
+function clearSheetBack(){sheetBack=[];}
 function loadSb(){return window.supabase?Promise.resolve(window.supabase):new Promise((ok,ko)=>{const sc=document.createElement("script");sc.src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js";sc.onload=()=>ok(window.supabase);sc.onerror=ko;document.head.appendChild(sc);});}
 async function sbc(){if(cloud.sb)return cloud.sb;const S=await loadSb();cloud.sb=S.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:"cm_sb_auth"}});return cloud.sb;}
 const cloudOn=()=>!!(cloud.user&&cloud.profile&&cloud.profile.status==="active");
-async function cloudInit(){if(typeof cmDemoRepas==="function"&&cmDemoRepas())return;if(!LS.get("cm_sb_auth",null)&&!localStorage.getItem("cm_sb_auth"))return; // never signed in: nothing to load
-  try{const sb=await sbc();const{data}=await sb.auth.getSession();await cloudSession(data.session);sb.auth.onAuthStateChange((ev,ses)=>{if(ev==="SIGNED_OUT"||ev==="SIGNED_IN")cloudSession(ses);});}catch(e){}}
-async function cloudSession(ses){if(typeof cm96StopRealtime==="function")cm96StopRealtime();cloud.user=ses&&ses.user||null;cloud.profile=null;cloud.admin=false;
+function cloudCarnet(){return cloudOn();}
+if(typeof cmStartCopyWatch==="function")cmStartCopyWatch(window);
+let cloudInitFlight=null,cloudAuthListener=false,cloudAuthSub=null;
+function ensureCloudAuthListener(sb){
+  if(cloudAuthListener||!sb||!sb.auth||typeof sb.auth.onAuthStateChange!=="function")return;
+  cloudAuthListener=true;
+  const res=sb.auth.onAuthStateChange((ev,ses)=>{if(ev==="SIGNED_OUT"||ev==="SIGNED_IN")cloudSession(ses);});
+  cloudAuthSub=(res&&res.data&&res.data.subscription)||null;
+}
+async function cloudInit(){if(typeof cmDemoRepas==="function"&&cmDemoRepas())return;if(!LS.get("cm_sb_auth",null)&&!localStorage.getItem("cm_sb_auth"))return;
+  if(cloudInitFlight)return cloudInitFlight;
+  cloudInitFlight=(async()=>{
+    cloud.initErr="";
+    const sb=await sbc();const{data}=await sb.auth.getSession();await cloudSession(data.session);
+    ensureCloudAuthListener(sb);
+  })();
+  try{await cloudInitFlight;}catch(e){cloud.initErr=(e&&e.message)||String(e||"init");throw e;}finally{cloudInitFlight=null;}}
+let cloudSessionQ=Promise.resolve();
+function cmMaisonneeEmbedSync(){
+  try{return window.parent!==window&&!!new URLSearchParams(location.search).get("arriere-plan");}
+  catch(e){return false;}
+}
+async function cloudSession(ses){
+  const run=async()=>{
+  if(typeof cm96StopRealtime==="function")cm96StopRealtime();cloud.user=ses&&ses.user||null;cloud.profile=null;cloud.admin=false;
   if(cloud.user){try{const{data}=await cloud.sb.from("profiles").select("*").eq("id",cloud.user.id).single();cloud.profile=data||null;cloud.admin=!!(data&&data.role==="admin"&&data.status==="active");
-      cloud.sb.from("profiles").update({last_seen:new Date().toISOString()}).eq("id",cloud.user.id).then(()=>{});}catch(e){}
-    // Maisonnée: every member of the household works on the same carnet (the one linked to the household)
+      if(!(typeof cmDiagOutboundSuspended==="function"&&cmDiagOutboundSuspended()))
+        cloud.sb.from("profiles").update({last_seen:new Date().toISOString()}).eq("id",cloud.user.id).then(()=>{});}catch(e){}
     cloud.owner=null;try{const{data:o,error:oe}=await cloud.sb.rpc("shared_carnet_owner");if(!oe&&o)cloud.owner=o;}catch(e){}}
-  setAcctLine();if(!$("#acctSheet").hidden)renderAcct();if(cloudOn()){await cloudSync();cm96StartRealtime();}}
+  setAcctLine();if(!$("#acctSheet").hidden)renderAcct();if(cloudOn()){
+    const embed=cmMaisonneeEmbedSync(),diag=typeof cmDiagOutboundSuspended==="function"&&cmDiagOutboundSuspended(),dirty=!!LS.get("cm_cloud_dirty",false);
+    if(embed&&!dirty&&!diag){
+      const m=$("#ac-sync");if(m)m.textContent="⏳ Lecture cloud…";
+      try{await cloudPull();LS.set("cm_cloud_at",Date.now());cloud.msg="";cloud.syncErr="";if(m)m.textContent="✓ À jour · "+new Date().toLocaleTimeString("fr-FR");}
+      catch(e){cloud.syncErr=(e&&e.message)||"réseau ?";throw e;}
+    }else if(embed&&dirty&&!diag){
+      const m=$("#ac-sync");if(m)m.textContent="⏳ Envoi des modifications…";
+      try{await cloudPush();
+      if(LS.get("cm_cloud_dirty",false)&&!(typeof cmHasShopPending==="function"&&cmHasShopPending()&&!(typeof cmHasMenuPending==="function"&&cmHasMenuPending())))throw new Error(cloud.syncErr||"push_pending");
+      if(m)m.textContent="⏳ Lecture cloud…";await cloudPull();LS.set("cm_cloud_at",Date.now());cloud.msg="";cloud.syncErr="";if(m)m.textContent="✓ À jour · "+new Date().toLocaleTimeString("fr-FR");}
+      catch(e){cloud.syncErr=(e&&e.message)||"réseau ?";throw e;}
+    }else await cloudSync();
+    cm96StartRealtime();}};
+  const p=cloudSessionQ.then(run,run);
+  cloudSessionQ=p.catch(()=>{});
+  return p;
+}
 // tools only for the administrator's own setup (GitHub sync, Google Agenda): hidden for the other members
-function applyRoleUi(){const isAdmin=!!cloud.admin||(!cloud.user&&!!sync),showSync=!!sync||!!cloud.admin;
-  const r=$("#rowSync");if(r)r.hidden=!showSync;document.querySelectorAll(".admin-only").forEach(el=>el.hidden=!isAdmin);}
+function applyRoleUi(){const isAdmin=!!cloud.admin;document.querySelectorAll(".admin-only").forEach(el=>el.hidden=!isAdmin);}
 function setAcctLine(){applyRoleUi();const el=$("#setAcct");if(el)el.textContent=cloud.user?(cloud.profile?`${cloud.profile.pseudo}${cloud.admin?" · 👑 admin":""}${cloud.profile.status==="pending"?" · en attente de validation":cloud.profile.status==="blocked"?" · bloqué":" · synchronisé"}${sharedCarnet()?" · carnet commun du foyer":""}`:"connecté"):"connexion, base de recettes commune";}
 function renderAcct(){const b=$("#acctBody");const u=cloud.user,p=cloud.profile;
   if(cloudOn())cloud.sb.from("recipes").select("id",{count:"exact",head:true}).then(({count})=>{const el=$("#ac-count");if(el&&count!=null)el.textContent=`📚 Base commune : ${count} recettes · sur ce téléphone : ${Object.keys(recipes).length}`;});
@@ -42,58 +82,163 @@ async function acctSubmit(){const mail=$("#ac-mail").value.trim(),pass=$("#ac-pa
       if(!data.session){cloud.msg="✉️ Un e-mail de confirmation vient de partir : cliquez sur le lien qu'il contient, puis revenez vous connecter.";acctMode="login";renderAcct();return;}
       await cloudSession(data.session);}
     else{const{data,error}=await sb.auth.signInWithPassword({email:mail,password:pass});if(error)throw error;await cloudSession(data.session);}
-    cloud.msg="";sb.auth.onAuthStateChange((ev,ses)=>{if(ev==="SIGNED_OUT")cloudSession(null);});}
+    cloud.msg="";ensureCloudAuthListener(sb);}
   catch(e){m.textContent=/Invalid login/i.test(e.message||"")?"E-mail ou mot de passe incorrect.":/confirm/i.test(e.message||"")?"Confirmez d'abord votre e-mail (lien reçu par mail).":/registered|exists/i.test(e.message||"")?"Ce compte existe déjà : connectez-vous.":"Échec : "+(e.message||"réseau ?");}}
-async function cloudSignOut(){cm96StopRealtime();try{await cloud.sb.auth.signOut();}catch(e){}cloud.user=null;cloud.profile=null;cloud.admin=false;setAcctLine();renderAcct();toast("Déconnecté · vos données restent sur ce téléphone");}
+async function cloudSignOut(){cm96StopRealtime();try{cmCorr.clear();}catch(e){}try{await cloud.sb.auth.signOut();}catch(e){}cloud.user=null;cloud.profile=null;cloud.admin=false;setAcctLine();renderAcct();toast("Déconnecté · vos données restent sur ce téléphone");}
 async function savePseudo(){const v=$("#ac-pseudo2").value.trim();if(v.length<2)return;const{error}=await cloud.sb.from("profiles").update({pseudo:v}).eq("id",cloud.user.id);if(error){toast("Pseudo non enregistré");return;}cloud.profile.pseudo=v;setAcctLine();toast("Pseudo enregistré");}
 // what of a recipe is shared (in the common book) and what stays private (favourite, ratings, own photo…)
 const sharedOf=r=>{const o={};SHARED_F.forEach(k=>{if(r[k]!==undefined)o[k]=r[k];});return o;};
 const hashOf=o=>stepHash(J(o));
-function myCloudRecipe(id){const r=recipes[id];return r&&!r.shared&&(!r.cloudAuthor||r.cloudAuthor===cloud.user.id||cloud.admin);}
-function cloudSoon(){if(cmDemoRepas()||!cloudOn())return;clearTimeout(cloudT);cloudT=setTimeout(()=>cloudPush(),2500);}
+function recipeCloudOwnerId(id,r,existAuthors){const a=r&&r.cloudAuthor;if(a)return a;if(existAuthors&&existAuthors.has(id))return existAuthors.get(id);return null;}
+function canCloudPushRecipe(id,r,existAuthors){if(!r||r.shared)return false;if(cloud.admin)return true;if(!cloud.user)return false;const uid=cloud.user.id,owner=recipeCloudOwnerId(id,r,existAuthors);if(existAuthors&&existAuthors.has(id))return owner===uid;if(owner&&owner!==uid)return false;return true;}
+// Un identifiant local qui est en fait l'identifiant de base d'une recette (ou « c-<identifiant> ») n'est qu'un alias d'affichage : ne jamais le publier comme nouvelle recette (doublons).
+function cloudAliasId(id,existAuthors,baseIds){if(existAuthors.has(id))return false;const k=String(id);return baseIds.has(k)||(k.startsWith("c-")&&baseIds.has(k.slice(2)));}
+function myCloudRecipe(id){const r=recipes[id];if(!r||r.shared)return false;if(cloud.admin)return true;if(!cloud.user)return false;const uid=cloud.user.id;if(r.cloudAuthor)return r.cloudAuthor===uid;if(r.variantOf||String(id).startsWith("variante-"))return true;const H=LS.get("cm_cloudhash",{});if(H.__all)return true;return!H[id]&&!!r.createdAt;}
+let cloudPushAgain=false,cloudPushRetry=0,cloudPushRetryT=null;
+function cmCloudTellParent(){
+  try{
+    if(window.parent===window)return;
+    window.parent.postMessage({type:"cm-cloud-status",dirty:!!LS.get("cm_cloud_dirty",false),at:LS.get("cm_cloud_at",0)||0,msg:cloud.msg||""},location.origin);
+  }catch(e){}
+}
+function cmDiagSuspended(){return typeof cmDiagOutboundSuspended==="function"&&cmDiagOutboundSuspended();}
+function cmNoteRecoverShopFieldsIfNeeded(){
+  if(typeof cmNoteField!=="function")return;
+  const bm=(cloudBase&&cloudBase.menu)||{},sm=shareMenu();
+  ["have","checked","checkedQty","bought","missed","shopBoughtUntil","shopDays","shopViewDays"].forEach(f=>{
+    if(J(sm[f]||null)===J(bm[f]||null))return;
+    cmNoteField(f,bm[f],sm[f]);
+  });
+}
+function cloudSoon(){if(cmDemoRepas()||!cloudOn())return;if(cmDiagSuspended())return;if(typeof mzCloudFirst!=="undefined"&&mzCloudFirst&&!mzCloudFirst.canWriteMetier()){mzCloudFirst.refuse();return;}LS.set("cm_cloud_dirty",true);cmCloudTellParent();clearTimeout(cloudT);cloudT=setTimeout(()=>cloudPush(),400);}
+function cloudNow(){if(cmDemoRepas()||!cloudOn())return;if(cmDiagSuspended())return;if(typeof mzCloudFirst!=="undefined"&&mzCloudFirst&&!mzCloudFirst.canWriteMetier()){mzCloudFirst.refuse();return;}LS.set("cm_cloud_dirty",true);clearTimeout(cloudT);cloudPush();}
 function cloudDeleted(id){const r=recipes[id];if(!r||!cloud.user||!(r.cloudAuthor||LS.get("cm_cloudhash",{})[id]))return;const d=LS.get("cm_cloud_del",[]);d.push(id);LS.set("cm_cloud_del",d);cloudSoon();}
-async function cloudPush(){if(cmDemoRepas())return;if(location.hostname==="franckdavion.github.io")return; // ancienne PWA GitHub en lecture seule
-  if(!cloudOn()||cloud.busy)return;cloud.busy=true;const sb=cloud.sb,uid=cloud.user.id,H=LS.get("cm_cloudhash",{});
+async function cloudPush(){if(cmDemoRepas())return;
+  if(cmDiagSuspended())return;
+  if(!cloudOn())return;
+  if(cloud.busy){cloudPushAgain=true;return;}cloud.busy=true;const sb=cloud.sb,uid=cloud.user.id,H=LS.get("cm_cloudhash",{});
   try{// Les recettes d'abord : le menu référence leurs ids ; envoyer le menu avant la base commune laissait des orphelins.
-    const menuDirty=cloudPh!==hashOf(shareMenu())+hashOf(privNow());
+    const snapMenu=JSON.parse(J(shareMenu()));
+    const menuDirty=cloudPh!==hashOf(snapMenu)+hashOf(privNow())||(typeof cmHasMenuPending==="function"&&cmHasMenuPending());
+    let recFail=null;
+    const previewShopOnly=typeof cmPreviewAbShopOnly==="function"&&cmPreviewAbShopOnly();
+    if(!previewShopOnly)try{
     // my recipes in the common book
-    const rows=[];for(const[id,r]of Object.entries(recipes)){if(!myCloudRecipe(id)||!H.__all&&!r.cloudAuthor&&!H[id]&&!r.createdAt)continue;const sh=sharedOf(r),h=hashOf(sh);if(H[id]===h)continue;
-      const arr=v=>Array.isArray(v)?v.filter(x=>typeof x==="string"):[];
-      rows.push(Object.assign({legacy_id:id,updated_at:new Date().toISOString(),name:String(r.name||"Sans nom").slice(0,300),cat:String(r.cat||"Plat"),cats:arr(r.cats),time:Math.round(Number(r.time)||0),serves:Math.max(1,Math.round(Number(r.serves)||4)),ing:Array.isArray(r.ing)?r.ing:[],steps:Array.isArray(r.steps)?r.steps.join("\n"):String(r.steps||""),image:typeof r.image==="string"?r.image:null,tags:arr(r.tags),source:typeof r.source==="string"?r.source:null},r.cloudAuthor?{}:{author_id:uid}));H[id]=h;}
+    const pending=[];for(const[id,r]of Object.entries(recipes)){if(!H.__all&&!r.cloudAuthor&&!H[id]&&!r.createdAt)continue;const sh=sharedOf(r),h=hashOf(sh);if(H[id]===h)continue;
+      if(typeof recipeHasContent==="function"&&!recipeHasContent(r))continue;
+      pending.push({id,r,h,sh});}
+    let existAuthors=new Map();const baseIds=new Set();if(pending.length){let f=0;for(;;){const{data,error}=await sb.from("recipes").select("id,legacy_id,author_id").range(f,f+999);if(error)throw error;(data||[]).forEach(x=>{existAuthors.set(x.legacy_id,x.author_id);baseIds.add(String(x.id));});if(!data||data.length<1000)break;f+=1000;}}
+    const hashById=new Map(),rows=[];
+    for(const p of pending){if(cloudAliasId(p.id,existAuthors,baseIds)){H[p.id]=p.h;continue;}if(!canCloudPushRecipe(p.id,p.r,existAuthors))continue;if(!myCloudRecipe(p.id)&&!H.__all)continue;
+      const{id,r,h}=p;hashById.set(id,h);const arr=v=>Array.isArray(v)?v.filter(x=>typeof x==="string"):[];
+      const clearImg=new Set(LS.get("cm_clear_shared_image",[])||[]);
+      const row=Object.assign({legacy_id:id,updated_at:new Date().toISOString(),name:String(r.name||"Sans nom").slice(0,300),cat:String(r.cat||"Plat"),cats:arr(r.cats),time:Math.round(Number(r.time)||0),serves:Math.max(1,Math.round(Number(r.serves)||4)),ing:Array.isArray(r.ing)?r.ing:[],steps:Array.isArray(r.steps)?r.steps.join("\n"):String(r.steps||""),tags:arr(r.tags),source:typeof r.source==="string"?r.source:null},r.cloudAuthor?{}:{author_id:uid});
+      const imgPlan=typeof recipeImagePushPlan==="function"?recipeImagePushPlan(r,clearImg.has(id))
+        : (typeof r.image==="string"&&r.image ? {mode:"set",image:r.image} : {mode:"omit"});
+      if(imgPlan.mode==="set")row.image=imgPlan.image;
+      else if(!existAuthors.has(id))row.image=null;
+      rows.push(row);}
     cloud.lastErr=[];let sent=0;
-    // an upsert is checked as an insert by the security rules: existing recipes are updated, new ones inserted in my name
-    let exist=new Set();if(rows.length){let f=0;for(;;){const{data,error}=await sb.from("recipes").select("legacy_id").range(f,f+999);if(error)throw error;(data||[]).forEach(x=>exist.add(x.legacy_id));if(!data||data.length<1000)break;f+=1000;}}
+    const exist=existAuthors;
     const ins=rows.filter(x=>!exist.has(x.legacy_id)).map(x=>Object.assign({},x,{author_id:uid})),upd=rows.filter(x=>exist.has(x.legacy_id)).map(x=>{const y=Object.assign({},x);delete y.author_id;return y;});
+    const markRecipeSent=(legacyId)=>{const hh=hashById.get(legacyId);if(hh)H[legacyId]=hh;const lr=recipes[legacyId];if(lr&&!lr.cloudAuthor){lr.cloudAuthor=uid;lr.cloudBy=cloud.profile&&cloud.profile.pseudo||"";}};
     for(let i=0;i<ins.length;i+=200){const part=ins.slice(i,i+200);const{error}=await sb.from("recipes").insert(part);
-      if(!error){sent+=part.length;continue;}
-      for(const row of part){const{error:e2}=await sb.from("recipes").insert([row]);if(e2){cloud.lastErr.push(row.name+" : "+e2.message);delete H[row.legacy_id];}else sent++;}}
-    for(const row of upd){const id=row.legacy_id;delete row.legacy_id;const{error}=await sb.from("recipes").update(row).eq("legacy_id",id);row.legacy_id=id;if(error){cloud.lastErr.push(row.name+" : "+error.message);delete H[id];}else sent++;}
-    cloud.lastSent=sent;rows.splice(0,rows.length,...rows.filter(x=>H[x.legacy_id]));
-    rows.forEach(x=>{const r=recipes[x.legacy_id];if(r&&!r.cloudAuthor){r.cloudAuthor=uid;r.cloudBy=cloud.profile.pseudo;}});
-    // my own photos (dish, page of the book) go to the shared photo storage
+      if(!error){sent+=part.length;part.forEach(row=>markRecipeSent(row.legacy_id));continue;}
+      for(const row of part){const owner=exist.get(row.legacy_id);if(owner&&owner!==uid){cloud.lastErr.push(row.name+" : recette déjà publiée (autre auteur)");continue;}
+        const{error:e2}=await sb.from("recipes").insert([row]);if(e2){cloud.lastErr.push(row.name+" : "+e2.message);}else{sent++;markRecipeSent(row.legacy_id);}}}
+    for(const row of upd){
+      const id=row.legacy_id,h=hashById.get(id);delete row.legacy_id;
+      const{data:updRows,error}=await sb.from("recipes").update(row).eq("legacy_id",id).select("id");
+      row.legacy_id=id;
+      if(error){cloud.lastErr.push(row.name+" : "+error.message);continue;}
+      if(updRows&&updRows.length){
+        sent++;H[id]=h;
+        if(Object.prototype.hasOwnProperty.call(row,"image")&&row.image==null){
+          const cleared=(LS.get("cm_clear_shared_image",[])||[]).filter(x=>x!==id);LS.set("cm_clear_shared_image",cleared);
+        }
+        continue;
+      }
+      const r=recipes[id],owner=recipeCloudOwnerId(id,r,existAuthors);
+      if(owner&&owner!==uid){if(r)r.cloudAuthor=owner;cloud.lastErr.push(row.name+" : recette d'un autre membre (non modifiée)");continue;}
+      cloud.lastErr.push(row.name+" : mise à jour refusée");
+    }
+    cloud.lastSent=sent;
     const PH=LS.get("cm_cloud_photos",{}),pages=LS.get(PAGES,{}),loc=rPhotos();let nUp=0;
-    for(const id of Object.keys(recipes)){const r=recipes[id];if(!myCloudRecipe(id)||!H[id])continue;
-      // a photo already sent from this phone may no longer be kept here (room saved): it stays as it is online
-      const had=PH[id]||{},want={p:r.photo?(loc[id]?String(r.photo):had.p===String(r.photo)?had.p:""):"",g:pages[id]?stepHash(pages[id]):(had.g||"")};if(want.p===(had.p||"")&&want.g===(had.g||""))continue;
-      const pp={};const up=async(key,data)=>{const bl=await(await fetch(data)).blob();const path=cloudRecipePhotoRel(uid,id,key);const{error}=await sb.storage.from(RECIPE_PHOTO_BUCKET).upload(path,bl,{upsert:true,contentType:"image/jpeg",cacheControl:"3600"});if(error)throw error;return path;};
-      if(want.p)pp.p=want.p!==(had.p||"")&&loc[id]?await up("photo-"+want.p,loc[id]):cloudRecipePhotoRel(uid,id,"photo-"+want.p);
-      if(want.g)pp.g=want.g!==(had.g||"")&&pages[id]?await up("page",pages[id]):cloudRecipePhotoRel(uid,id,"page");
-      const{error}=await sb.from("recipes").update({photo_path:Object.keys(pp).length?J(pp):null,updated_at:new Date().toISOString()}).eq("legacy_id",id);if(error)throw error;PH[id]=want;nUp++;if(nUp%20===0)LS.set("cm_cloud_photos",PH);}
+    for(const id of Object.keys(recipes)){const r=recipes[id];if(!myCloudRecipe(id))continue;
+      try{
+      const blob=loc[id]||(typeof rPhotoMem!=="undefined"&&rPhotoMem[id])||"";
+      const had=PH[id]||{};
+      const plan=typeof recipePhotoPushPlan==="function"?recipePhotoPushPlan(r.photo,!!blob,had.p,r.cloudPhoto):{action:"skip"};
+      const wantG=pages[id]?stepHash(pages[id]):(had.g||"");
+      if((plan.action==="skip"||plan.action==="keep")&&wantG===(had.g||""))continue;
+      const pp={};const up=async(key,data)=>{const bl=await(await fetch(data)).blob();const path=cloudRecipePhotoRel(uid,id,key);const{error}=await sb.storage.from(RECIPE_PHOTO_BUCKET).upload(path,bl,{upsert:true,contentType:"image/jpeg",cacheControl:"3600"});if(error)throw error;if(key.indexOf("photo-")===0)r.cloudPhoto=cloudRecipePhotoUrl(sb,path);return path;};
+      if(plan.action==="upload"&&blob)pp.p=await up("photo-"+plan.p,blob);
+      if(wantG)pp.g=wantG!==(had.g||"")&&pages[id]?await up("page",pages[id]):cloudRecipePhotoRel(uid,id,"page");
+      if(plan.action==="clear"){delete pp.p;delete r.cloudPhoto;}
+      if((plan.action==="skip"||plan.action==="keep")&&!Object.keys(pp).length)continue;
+      if(plan.action!=="clear"&&!pp.p&&!pp.g)continue;
+      /* Cohérence image ↔ photo_path : après upload perso, propager l'URL publique dans image.
+         clear photo_path ne touche pas image ici (retrait perso ≠ wipe URL partagée/externe). */
+      const phPatch={photo_path:Object.keys(pp).length?J(pp):null,updated_at:new Date().toISOString()};
+      if(plan.action==="upload"&&r.cloudPhoto){r.image=r.cloudPhoto;phPatch.image=r.cloudPhoto;}
+      const{data:phRows,error}=await sb.from("recipes").update(phPatch).eq("legacy_id",id).select("photo_path");
+      if(error)throw error;
+      if(!phRows||!phRows.length)throw new Error("photo_path non enregistré dans le carnet commun");
+      PH[id]={p:plan.action==="clear"?"":(plan.p||had.p||""),g:wantG};nUp++;if(nUp%20===0)LS.set("cm_cloud_photos",PH);
+      }catch(e){cloud.lastErr=cloud.lastErr||[];cloud.lastErr.push((recipes[id]&&recipes[id].name||id)+" photo : "+(e.message||"envoi impossible"));recFail=e;}}
     LS.set("cm_cloud_photos",PH);
     const del=LS.get("cm_cloud_del",[]);if(del.length){await sb.from("recipes").delete().in("legacy_id",del);del.forEach(k=>delete H[k]);LS.set("cm_cloud_del",[]);}
     LS.set("cm_cloudhash",H);if(rows.length)LS.set("cm_recipes",recipes);
-    // private space: menus, courses, cave — après que les recettes du menu existent côté serveur
+    }catch(e){recFail=e;}
+    // private space: menus, courses, cave — même si une recette / photo a échoué
     let priv=privNow();
     if(menuDirty){
-      const{data:cur}=await sb.from("user_state").select("menu").eq("user_id",stateUid()).maybeSingle();
-      if(cur&&cur.menu&&cur.menu.menu)applyRemoteState(cur.menu);
       priv=privNow();
-      const payload={menu:shareMenu(),priv,at:LS.get("cm_menu_at",0)||Date.now()},ph=hashOf(payload.menu)+hashOf(priv);
-      const at=new Date().toISOString(),{error}=await sb.from("user_state").upsert({user_id:stateUid(),menu:payload,updated_at:at});if(!error)stateSeen=at;
-      if(!error){cloudPh=ph;cloudBase={menu:JSON.parse(J(payload.menu)),priv};LS.set("cm_cloud_ph",ph);LS.set("cm_cloud_base",cloudBase);
-        if(typeof mealsPushFromCarnet==="function")setTimeout(mealsPushFromCarnet,400);}}
-    LS.set("cm_cloud_at",Date.now());}
-  catch(e){cloud.msg="Synchro en attente (réseau ?)";}finally{cloud.busy=false;}}
+      const payload={menu:shareMenu(),priv,at:LS.get("cm_menu_at",0)||Date.now()};
+      if(typeof mzCloudFirst!=="undefined"&&mzCloudFirst&&!mzCloudFirst.canWriteMetier())throw new Error(mzCloudFirst.MSG);
+      if(typeof cmCommitMenu!=="function")throw new Error("Enregistrement du menu indisponible");
+      cmNoteRecoverShopFieldsIfNeeded();
+      let committed=await cmCommitMenu(sb);
+      const weeksDirty=J((shareMenu()||{}).weeks||{})!==J(((cloudBase&&cloudBase.menu)||{}).weeks||{});
+      if(committed&&committed.empty&&weeksDirty&&typeof cmNoteMenuDiff==="function"&&!previewShopOnly){
+        cmNoteMenuDiff((cloudBase&&cloudBase.menu)||{weeks:{}},shareMenu());
+        committed=await cmCommitMenu(sb);
+      }
+      if(!committed||committed.ok===false)throw new Error((committed&&committed.message)||"Menu non enregistré");
+      const bm=(cloudBase&&cloudBase.menu)||{};
+      const extrasDirty=J((payload.menu.extras||[]))!==J(bm.extras||[]);
+      const haveDirty=J((payload.menu.have||{}))!==J(bm.have||{});
+      if(committed.empty&&!previewShopOnly&&(weeksDirty||extrasDirty||haveDirty))
+        throw new Error("Menu modifié mais non enregistré");
+      const ph=hashOf(payload.menu)+hashOf(priv);
+      const at=new Date().toISOString();
+      stateSeen=at;
+      cloudPh=ph;cloudBase={menu:JSON.parse(J(payload.menu)),priv};LS.set("cm_cloud_ph",ph);LS.set("cm_cloud_base",cloudBase);
+      // Si le menu a été modifié PENDANT l'envoi (import, repas choisi…), on garde ces modifications et on renvoie :
+      // remplacer le menu par la version envoyée les effaçait (repas placé qui disparaissait).
+      const editedMeanwhile=J((shareMenu()||{}).weeks||{})!==J(snapMenu.weeks||{});
+      if(editedMeanwhile){cloudPushAgain=true;LS.set("cm_cloud_dirty",true);}
+      else if(J(payload.menu.weeks)!==J(menu.weeks||{})||J(payload.menu.checked)!==J(menu.checked||{})){
+        menu=normMenu(Object.assign({},menu,{weeks:payload.menu.weeks,checked:payload.menu.checked,checkedQty:payload.menu.checkedQty||menu.checkedQty}));
+        try{LS.set("cm_menu",menu);if(typeof cmStoreMenuRaw==="function")cmStoreMenuRaw(menu);}catch(e){}
+      }
+      // Empreinte de référence = celle du menu LOCAL après fusion. Calculée sur le menu envoyé (fusionné avec le serveur), elle
+      // ne correspondait jamais au menu local (champs repris du serveur seulement) : l'appli se croyait toujours « modifiée »
+      // et renvoyait en boucle toutes les 4 à 5 s. Si le menu a changé pendant l'envoi, on garde l'ancienne empreinte : il sera renvoyé.
+      if(!editedMeanwhile){cloudPh=hashOf(shareMenu())+hashOf(priv);LS.set("cm_cloud_ph",cloudPh);}
+      if(!previewShopOnly&&typeof mealsPushFromCarnet==="function")setTimeout(mealsPushFromCarnet,400);}
+    LS.set("cm_cloud_at",Date.now());
+    if(recFail||(cloud.lastErr&&cloud.lastErr.length)){
+      LS.set("cm_cloud_dirty",true);cmCloudTellParent();
+      clearTimeout(cloudPushRetryT);cloudPushRetryT=setTimeout(()=>cloudPush(),Math.min(60000,3000*Math.pow(2,Math.min(cloudPushRetry++,5))));
+    } else {
+      const keepDirty=typeof cmHasOpenIntent==="function"&&cmHasOpenIntent();
+      if(!keepDirty)LS.set("cm_cloud_dirty",false);
+      cloud.msg="";cmCloudTellParent();cloudPushRetry=0;
+    }}
+  catch(e){cloud.msg="Synchro en attente (réseau ?)";LS.set("cm_cloud_dirty",true);cmCloudTellParent();
+    clearTimeout(cloudPushRetryT);cloudPushRetryT=setTimeout(()=>cloudPush(),Math.min(60000,3000*Math.pow(2,Math.min(cloudPushRetry++,5))));}
+  finally{cloud.busy=false;if(cloudPushAgain){cloudPushAgain=false;cloudPush();}}}
 /* ---------- carnet partagé du foyer (Maisonnée) ---------- */
 // Reference copy for merging, kept PER OPEN COPY of the Carnet (read once from the phone's storage at start).
 // Two copies open at once in the same browser (a tab, Maisonnée's background Carnet) used to share it,
@@ -105,26 +250,125 @@ const stateUid=()=>cloud.owner||cloud.user.id;
 const noMz=m=>{const o=Object.assign({},m||{});delete o.mzBase;return o;};
 const shareMenu=()=>noMz(menu);
 const sharedCarnet=()=>!!(cloud.owner&&cloud.user&&cloud.owner!==cloud.user.id);
+/* Carnet lié au foyer (Maisonnée) : même règle de fusion pour propriétaire et membres. */
+const householdCarnet=()=>!!(cloud.owner&&cloud.user);
+/* Foyer : ne pas ré-hydrater les semaines locales (backup / IDB) sauf pending menu. */
+function cmAllowLocalWeekHydrate(){
+  try{
+    if(typeof cmDemoRepas==="function"&&cmDemoRepas())return true;
+    if(householdCarnet()){
+      if(typeof cmHasMenuPending==="function"&&cmHasMenuPending())return true;
+      return false;
+    }
+  }catch(e){}
+  return true;
+}
+function cmMergeWeeksPendingSlots(serverW,localW){
+  const out=JSON.parse(J(serverW||{}));
+  if(typeof cmIntentOpen!=="function")return out;
+  for(const [wk,slots] of Object.entries(localW||{})){
+    for(const [key,sl] of Object.entries(slots||{})){
+      if(String(key).indexOf("__")===0||!sl)continue;
+      if(!cmIntentOpen(wk,key))continue;
+      out[wk]=out[wk]||{};
+      out[wk][key]=JSON.parse(J(sl));
+    }
+  }
+  return out;
+}
+function cmMenuLocalAuthoritative(remoteAt){
+  try{if(typeof cmHasMenuPending==="function"&&cmHasMenuPending())return true;}catch(e){}
+  if(householdCarnet())return false;
+  return Number(LS.get("cm_menu_at",0)||0)>(Number(remoteAt)||0);
+}
 // favourites, chosen photos… of recipes this phone does not have (yet): kept as they are, never dropped from the shared carnet
 function privNow(){const priv={},po=LS.get("cm_priv_other",{});for(const id in po)if(!recipes[id])priv[id]=po[id];for(const[id,r]of Object.entries(recipes)){const o={};PRIV_F.forEach(k=>{if(r[k]!==undefined&&r[k]!==false)o[k]=r[k];});if(Object.keys(o).length)priv[id]=o;}return priv;}
 // remote = {menu, priv, at}: three-way merge with the last copy both sides agreed on (cm_cloud_base)
 function applyRemoteState(remote){
+  try{if(menu&&menu.weeks){localStorage.setItem("cm_menu_backup",J({at:Date.now(),menu}));if(typeof cmMenuIdbPut==="function")cmMenuIdbPut(menu);}}catch(e){}
+  const remoteAt=Number(remote&&remote.at)||0;
   const R0={menu:noMz(remote.menu),priv:remote.priv||{}},local={menu:shareMenu(),priv:privNow()},myMz=menu.mzBase;
+  const localMenuAt=Number(LS.get("cm_menu_at",0)||0);
+  const menuPending=typeof cmHasMenuPending==="function"?cmHasMenuPending():false;
+  const remoteWinsWeeks=remoteAt>0&&(remoteAt>=localMenuAt||householdCarnet())&&!menuPending;
   const switched=LS.get("cm_state_owner","")!==stateUid(),base=switched||!cloudBase?null:{menu:noMz(cloudBase.menu),priv:cloudBase.priv||{}};
   let m;
   if(switched){
     // joining another carnet, or this copy connects for the first time while the account already has a carnet:
     // take it as it is (a copy left offline must not replace the household's week), keep a copy of this phone's
-    if(sharedCarnet()||LS.get("cm_state_owner","")||Object.keys((remote.menu||{}).weeks||{}).length){
+    if(householdCarnet()||LS.get("cm_state_owner","")||Object.keys((remote.menu||{}).weeks||{}).length){
       try{localStorage.setItem("cm_menu_backup",J({at:Date.now(),menu,priv:local.priv}));}catch(e){}
-      m=R0;}
+      m=menuPending?local:(remoteAt>0?R0:local);}
     else m=(remote.at||0)>LS.get("cm_menu_at",0)?R0:local; // own carnet, first time: the newest copy, as before
     LS.set("cm_state_owner",stateUid());}
-  else if(!base)m=(remote.at||0)>LS.get("cm_menu_at",0)?R0:local;
+  else if(!base){
+    if(householdCarnet()) m=menuPending?local:(remoteAt>0?R0:local);
+    else if(cmMenuLocalAuthoritative(remoteAt)) m=local;
+    else m=remoteAt>localMenuAt?R0:local;
+  }
   else m=merge3(base,local,R0);
+  if(m&&m.menu){
+  const lm=local.menu||{};
+  const shopEditing=typeof cmShopEditingNow==="function"?cmShopEditingNow():false;
+  const menuTouches=typeof menuMapTouchSnap==="function"?menuMapTouchSnap():{};
+  const mergeMenuMapOpts=(field)=>{const o={field,touches:menuTouches};const intent=typeof cmPendingFieldIntent==="function"?cmPendingFieldIntent(field):null;if(intent){o.ledgerWanted=intent.wanted;o.ledgerBefore=intent.before;}else if(shopEditing)o.preferLocalWhileEditing=true;return o;};
+  if(typeof mergeWeeksPreferFuller==="function"){
+    const rw=(R0.menu||{}).weeks||{}, lw=lm.weeks||{};
+    if(remoteWinsWeeks&&householdCarnet()&&!menuPending) m.menu.weeks=cmMergeWeeksPendingSlots(rw,lw);
+    else m.menu.weeks=remoteWinsWeeks?mergeWeeksPreferFuller(rw,lw):mergeWeeksPreferFuller(lw,rw);
+  }else m.menu.weeks=((R0.menu||{}).weeks)||{};
+  try{for(const w of Object.values(m.menu.weeks||{})){for(const s of Object.values(w||{})){if(!s||s.__removed||s.label||!s.id)continue;const r=recipes[s.id];if(r&&r.name)s.label=r.name;}}}catch(e){}
+  if((R0.menu||{}).shopBoughtUntil) m.menu.shopBoughtUntil=(R0.menu||{}).shopBoughtUntil;
+  else if(lm.shopBoughtUntil) m.menu.shopBoughtUntil=lm.shopBoughtUntil;
+  if(typeof cmReconcileShoppingDays==="function"){
+    menu=m.menu;
+    if(householdCarnet()&&!menuPending){
+      if(Array.isArray((R0.menu||{}).shopDays)) menu.shopDays=(R0.menu||{}).shopDays.slice();
+      if(Array.isArray((R0.menu||{}).shopViewDays)) menu.shopViewDays=(R0.menu||{}).shopViewDays.slice();
+    }else if(Array.isArray((R0.menu||{}).shopDays)||Array.isArray(lm.shopDays)){
+      const hint=[...(lm.shopDays||[]),...((R0.menu||{}).shopDays||[])];
+      if(hint.length) menu.shopDays=[...new Set(hint)].sort();
+    }
+    cmReconcileShoppingDays({ dry:true, noPush:true });
+    m.menu=menu;
+  } else if(Object.prototype.hasOwnProperty.call(R0.menu||{},"shopDays")&&Array.isArray((R0.menu||{}).shopDays)) m.menu.shopDays=(R0.menu||{}).shopDays.slice();
+  if(Object.prototype.hasOwnProperty.call(R0.menu||{},"shopHold")) m.menu.shopHold=!!R0.menu.shopHold;
+  else if(lm.shopHold) m.menu.shopHold=true;
+  const bmTrips=base&&base.menu;
+  m.menu.trips=Array.isArray((R0.menu||{}).trips)?(R0.menu||{}).trips.slice():[];
+  if(!(typeof cmPreviewAbShopOnly==="function"&&cmPreviewAbShopOnly())){
+    try{ if(typeof healMealsBoughtFromTrips==="function") healMealsBoughtFromTrips(m.menu, typeof recipes!=="undefined"?recipes:{}, ymd(new Date())); }catch(e){}
+  }
+  m.menu.checked=typeof mergeCheckedMaps==="function"?mergeCheckedMaps(lm.checked,(R0.menu||{}).checked,shopEditing,mergeMenuMapOpts("checked")):(shopEditing?lm.checked:(R0.menu||{}).checked);
+  m.menu.have=typeof mergeCheckedMaps==="function"?mergeCheckedMaps(lm.have,(R0.menu||{}).have,shopEditing,mergeMenuMapOpts("have")):(shopEditing?lm.have:Object.assign({},(R0.menu||{}).have||{},lm.have||{}));
+  if(shopEditing) m.menu.checkedQty=Object.assign({},lm.checkedQty||{});
+  else if(typeof checkedCount==="function"&&checkedCount((R0.menu||{}).checkedQty)>checkedCount(lm.checkedQty)) m.menu.checkedQty=Object.assign({},(R0.menu||{}).checkedQty||{});
+  if(shopEditing) m.menu.extras=(lm.extras||[]).slice();
+  else if(!switched){
+    const bm=base&&base.menu;
+    m.menu.extrasGone=typeof mergeGoneMaps==="function"?mergeGoneMaps(bm&&bm.extrasGone,lm.extrasGone,(R0.menu||{}).extrasGone):Object.assign({},lm.extrasGone||{},(R0.menu||{}).extrasGone||{});
+    m.menu.shopGone=typeof mergeGoneMaps==="function"?mergeGoneMaps(bm&&bm.shopGone,lm.shopGone,(R0.menu||{}).shopGone):Object.assign({},lm.shopGone||{},(R0.menu||{}).shopGone||{});
+    m.menu.extras=Array.isArray(R0.menu&&R0.menu.extras)?R0.menu.extras.slice():[];
+    if(typeof applyExtrasGone==="function") m.menu.extras=applyExtrasGone(m.menu.extras,m.menu.extrasGone);
+    if(typeof cmHonorShopGone==="function") cmHonorShopGone(m.menu.shopGone);
+    m.menu.daily=mergeNamedList(bm&&bm.daily,local.menu&&local.menu.daily,R0.menu&&R0.menu.daily);
+    if(Array.isArray((R0.menu||{}).dailyFav)) m.menu.dailyFav=(R0.menu||{}).dailyFav.slice();
+    else if(Array.isArray(lm.dailyFav)) m.menu.dailyFav=lm.dailyFav.slice();
+  }}
   cloudBase=JSON.parse(J(R0));LS.set("cm_cloud_base",cloudBase);
   const nm=noMz(m.menu);if(myMz)nm.mzBase=myMz;
-  if(J(nm)!==J(menu)){menu=normMenu(nm);LS.set("cm_menu",menu);LS.set("cm_menu_at",Math.max(remote.at||0,LS.get("cm_menu_at",0)));}
+  if(J(nm)!==J(menu)){menu=normMenu(nm);LS.set("cm_menu",menu);}
+  if(householdCarnet()&&!menuPending&&remoteAt>0){
+    try{localStorage.setItem("cm_menu_backup",J({at:Date.now(),menu}));if(typeof cmMenuIdbPut==="function")cmMenuIdbPut(menu);}catch(e){}
+  }
+  try{
+    if(menuPending) LS.set("cm_menu_at",Math.max(remoteAt||0,Number(LS.get("cm_menu_at",0)||0)));
+    else if(householdCarnet()&&remoteAt>0){
+      LS.set("cm_menu_at",remoteAt);
+      if(remote&&remote.serverStamp) LS.set("cm_menu_server_stamp",remote.serverStamp);
+    }else LS.set("cm_menu_at",Math.max(remoteAt||0,Number(LS.get("cm_menu_at",0)||0)));
+  }catch(e){}
+  if(typeof cmReconcileShoppingDays==="function"){try{cmReconcileShoppingDays({dry:true,noPush:true});}catch(e){}}
   let chg=false;const mp=m.priv||{};
   for(const id of new Set([...Object.keys(local.priv),...Object.keys(mp)])){if(!recipes[id]||J(local.priv[id])===J(mp[id]))continue;
     PRIV_F.forEach(k=>delete recipes[id][k]);Object.assign(recipes[id],mp[id]||{});chg=true;}
@@ -141,24 +385,33 @@ function cm96StopRealtime(){
   cm96Channel=null;
 }
 function cm96StartRealtime(){
+  if(typeof cmDiagRealtimeOff==="function"&&cmDiagRealtimeOff())return;
   cm96StopRealtime();
   if(!cloudOn()||!cloud.sb)return;
   const owner=stateUid();
   cm96Channel=cloud.sb.channel('cm-courses-v96-'+owner)
     .on('postgres_changes',{event:'UPDATE',schema:'public',table:'user_state',filter:'user_id=eq.'+owner},event=>{
       const at=event.new&&event.new.updated_at;
-      if(at&&at===stateSeen)return; // notre propre écriture ou déjà traitée
+      if(at&&sameStamp(at,stateSeen))return; // notre propre écriture ou déjà traitée (le serveur écrit « +00:00 », le navigateur « Z » : on compare les instants)
       cm96Pending=true;
-      if(document.visibilityState==='visible')cm96Schedule();
-    }).subscribe();
+      if(cm96PageVisible())cm96Schedule();
+    })
+    .on('postgres_changes',{event:'UPDATE',schema:'public',table:'household_correction_settings'},()=>{cm96Pending=true;if(cm96PageVisible())cm96Schedule();})
+    .on('postgres_changes',{event:'INSERT',schema:'public',table:'recipes'},()=>{cm96Pending=true;if(cm96PageVisible())cm96Schedule();})
+    .on('postgres_changes',{event:'UPDATE',schema:'public',table:'recipes'},()=>{cm96Pending=true;if(cm96PageVisible())cm96Schedule();})
+    .subscribe();
+}
+function cm96PageVisible(){
+  try{if(window.frameElement&&window.parent&&window.parent.document)return window.parent.document.visibilityState==="visible";}catch(e){}
+  return document.visibilityState==="visible";
 }
 function cm96Schedule(){
-  if(cm96Timer||!cm96Pending||!cloudOn()||document.visibilityState!=='visible')return;
+  if(cm96Timer||!cm96Pending||!cloudOn()||!cm96PageVisible())return;
   cm96Timer=setTimeout(async()=>{
     cm96Timer=null;
     if(cm96Syncing||cloud.busy){cm96Schedule();return;}
     cm96Pending=false;cm96Syncing=true;
-    try{await cloudSync();}catch(e){}finally{cm96Syncing=false;if(cm96Pending)cm96Schedule();}
+    try{if(cmDiagSuspended())await cloudPull();else await cloudSync();}catch(e){}finally{cm96Syncing=false;if(cm96Pending)cm96Schedule();}
   },450);
 }
 function cm96WantWatch(){
@@ -166,10 +419,30 @@ function cm96WantWatch(){
   if($("#storeSheet")&&!$("#storeSheet").hidden)return true;
   return typeof view!=="undefined"&&view==="shop";
 }
-document.addEventListener('visibilitychange',()=>{
-  if(document.visibilityState!=='visible'||!cloudOn())return;
+function cm96OnVisibilityWake(){
+  if(!cm96PageVisible()||!cloudOn())return;
   if(cm96Pending||cm96WantWatch()){cm96Pending=true;cm96Schedule();}
-});
+}
+document.addEventListener("visibilitychange",cm96OnVisibilityWake);
+function cm96BindParentVisibility(){
+  try{
+    if(!window.frameElement||!window.parent||!window.parent.document)return;
+    const p=window.parent,pd=p.document,prev=p.__cm96VisHandler;
+    if(typeof prev==="function"){try{pd.removeEventListener("visibilitychange",prev);}catch(e){}}
+    p.__cm96VisHandler=cm96OnVisibilityWake;
+    pd.addEventListener("visibilitychange",cm96OnVisibilityWake);
+  }catch(e){}
+}
+function cm96UnbindParentVisibility(){
+  try{
+    const p=window.parent;
+    if(!p||p.__cm96VisHandler!==cm96OnVisibilityWake||!p.document)return;
+    p.document.removeEventListener("visibilitychange",cm96OnVisibilityWake);
+    p.__cm96VisHandler=null;
+  }catch(e){}
+}
+cm96BindParentVisibility();
+try{window.addEventListener("pagehide",cm96UnbindParentVisibility);}catch(e){}
 /* Articles encore à acheter : ingrédients des repas verrouillés ET articles saisis à la main. */
 function cm96Lines(){
   const lines=[];
@@ -191,31 +464,11 @@ function cm96ClearAlert(){
   if($("#storeSheet")&&!$("#storeSheet").hidden) renderStore();
 }
 function cm96Ping(body){
-  try{
-    if(!("Notification" in window)||Notification.permission!=="granted") return;
-    const opts={body,tag:"courses-ajout-"+Date.now()};
-    if(navigator.serviceWorker) navigator.serviceWorker.ready.then(reg=>{try{reg.showNotification("Courses",opts);}catch(e){new Notification("Courses",opts);}}).catch(()=>{});
-    else new Notification("Courses",opts);
-  }catch(e){}
+  /* Notifications Courses désactivées : cloudSync continue sans toast ni push. */
 }
 function cm96Note(names){
-  const list=[];
-  for(const n of names){const t=String(n||"").trim(); if(t&&!list.some(x=>norm(x)===norm(t))) list.push(t);}
-  if(!list.length) return;
-  cm96Fresh=new Set(list.map(norm)); cm96FreshNames=list.slice(0,12);
-  clearTimeout(cm96FreshTimer);
-  cm96FreshTimer=setTimeout(cm96ClearAlert,180000);
-  const msg=list.length===1?"Nouvel article dans la liste : "+list[0]:list.length+" nouveaux articles dans la liste : "+list.slice(0,3).join(", ")+(list.length>3?"…":"");
-  toast(msg);
-  if($("#storeSheet")&&!$("#storeSheet").hidden){
-    renderStore();
-    const row=document.querySelector("#storeList .srow-new");
-    if(row) row.scrollIntoView({block:"center"});
-  }
-  try{
-    if(window.parent!==window) window.parent.postMessage({type:"cm-courses-v96-new",count:list.length,names:cm96FreshNames},location.origin);
-    else cm96Ping(msg);
-  }catch(e){cm96Ping(msg);}
+  /* Alertes « nouveaux articles » / toasts Realtime Courses désactivés.
+     La relecture serveur (cm96Schedule → cloudSync) n'est pas coupée. */
 }
 function cm96Diff(before){
   const watched=LS.get("cm_shop_watch",false);
@@ -228,52 +481,110 @@ function cm96Diff(before){
 // the others' changes arrive every minute while the carnet is open
 // inside Maisonnée (hidden copy): only while its Repas page is open, so two copies never work at once
 const bgIdle=()=>{try{return window.frameElement&&!(window.parent&&window.parent.mzRepasActive);}catch(e){return false;}};
+const pageVisible=()=>{try{if(window.frameElement&&window.parent&&window.parent.document)return window.parent.document.visibilityState==="visible";}catch(e){}return document.visibilityState==="visible";};
 // every 15 s a light look at the date of the shared carnet; the whole sync only when it changed (and every minute anyway)
 let stateSeen="",peekN=0;
+const sameStamp=(a,b)=>!!a&&!!b&&(a===b||Date.parse(a)===Date.parse(b));
 async function cloudPeek(){try{const{data}=await cloud.sb.from("user_state").select("updated_at").eq("user_id",stateUid()).maybeSingle();
-  const u=(data&&data.updated_at)||"";if(u&&u===stateSeen)return false;stateSeen=u;return true;}catch(e){return true;}}
-setInterval(async()=>{if(document.visibilityState!=="visible"||!cloudOn()||!cloud.owner||cloud.busy||bgIdle())return;
-  peekN=(peekN+1)%4;if(peekN===0||await cloudPeek())cloudSync();},15e3);
+  const u=(data&&data.updated_at)||"";if(u&&sameStamp(u,stateSeen))return false;stateSeen=u;return true;}catch(e){return true;}}
+setInterval(async()=>{if(!pageVisible()||!cloudOn()||!cloud.owner||cloud.busy||bgIdle())return;
+  peekN=(peekN+1)%2;if(peekN===0||await cloudPeek())cloudSync();},5e3);
 async function cloudPull(){const sb=cloud.sb,uid=cloud.user.id;
   // 1. the carnet (menus, courses, cave, favourites…): shared by the household, merged with what changed here
-  const{data:st}=await sb.from("user_state").select("menu,updated_at").eq("user_id",stateUid()).maybeSingle();
-  if(st&&st.menu&&st.menu.menu)applyRemoteState(st.menu);
+  const{data:st}=await sb.from("user_state").select("menu,updated_at,menu_rev").eq("user_id",stateUid()).maybeSingle();
+  if(st&&st.menu&&st.menu.menu){
+    const env=Object.assign({},st.menu,{at:Number(st.menu.at)||0,serverStamp:st.updated_at||""});
+    applyRemoteState(env);
+    if(typeof cmAdoptRemote==="function") cmAdoptRemote(st.menu,st.menu_rev,st.updated_at);
+  }
   // 2. the common book (only what changed since last time)
   const since=LS.get("cm_cloud_since","1970-01-01T00:00:00Z");let rows=[],from=0;
   for(;;){const{data,error}=await sb.from("recipes_with_author").select("*").gt("updated_at",since).order("updated_at").range(from,from+999);if(error)throw error;rows=rows.concat(data||[]);if(!data||data.length<1000)break;from+=1000;}
   const H=LS.get("cm_cloudhash",{});let added=0;
-  for(const x of rows){const id=x.legacy_id||("c-"+x.id),old=recipes[id],sh={};SHARED_F.forEach(k=>{if(x[k]!==null&&x[k]!==undefined)sh[k]=x[k];});
-    if(!old)added++;recipes[id]=Object.assign({},old||{createdAt:x.created_at},sh,{cloudAuthor:x.author_id,cloudBy:x.author_pseudo||"",updatedAt:x.updated_at});
+  const applyRecipeRow=x=>{
+    const id=x.legacy_id||("c-"+x.id),old=recipes[id],sh={};SHARED_F.forEach(k=>{if(x[k]!==null&&x[k]!==undefined)sh[k]=x[k];});
+    if(!old)added++;
+    const merged=typeof mergeRecipeShared==="function"?mergeRecipeShared(old||{createdAt:x.created_at},sh):Object.assign({},old||{createdAt:x.created_at},sh);
+    recipes[id]=Object.assign(merged,{cloudAuthor:x.author_id,cloudBy:x.author_pseudo||"",updatedAt:x.updated_at});
     {let pp={};try{pp=x.photo_path?JSON.parse(x.photo_path):{};}catch(e){pp={p:x.photo_path};}const pub=k=>cloudRecipePhotoUrl(sb,k);
      if(pp.p)recipes[id].cloudPhoto=pub(pp.p);else delete recipes[id].cloudPhoto;if(pp.g)recipes[id].cloudPage=pub(pp.g);else delete recipes[id].cloudPage;}H[id]=hashOf(sharedOf(recipes[id]));
-    if(x.updated_at>LS.get("cm_cloud_since",""))LS.set("cm_cloud_since",x.updated_at);}
+    if(x.updated_at>LS.get("cm_cloud_since",""))LS.set("cm_cloud_since",x.updated_at);
+    return id;
+  };
+  for(const x of rows)applyRecipeRow(x);
+  const need=[];
+  for(const w of Object.values((menu&&menu.weeks)||{})){
+    for(const s of Object.values(w||{})){
+      const id=s&&s.id;if(!id||need.includes(id))continue;
+      const r=recipes[id];
+      if(!r||(typeof recipeHasContent==="function"?!recipeHasContent(r):!(r.ing&&r.ing.length)))need.push(id);
+    }
+  }
+  for(let i=0;i<need.length;i+=80){
+    const part=need.slice(i,i+80);
+    const{data:fill,error:fe}=await sb.from("recipes_with_author").select("*").in("legacy_id",part);
+    if(fe)break;
+    for(const x of fill||[])applyRecipeRow(x);
+  }
   // recipes removed from the common book by their author
   const{data:ids}=await sb.from("recipes").select("legacy_id");if(ids){const live=new Set(ids.map(x=>x.legacy_id));for(const[id,r]of Object.entries(recipes))if(r.cloudAuthor&&r.cloudAuthor!==uid&&!live.has(id))delete recipes[id];}
   {const po=LS.get("cm_priv_other",{});let n=0;for(const id in po)if(recipes[id]){PRIV_F.forEach(k=>delete recipes[id][k]);Object.assign(recipes[id],po[id]);delete po[id];n++;}if(n)LS.set("cm_priv_other",po);}
   // my photos already online: the phone no longer keeps its own copy (they are shown from the household's storage)
-  {const m=rPhotos(),PH=LS.get("cm_cloud_photos",{});let n=0;for(const id of Object.keys(m)){const r=recipes[id];
+  {const m=Object.assign({},LS.get(RPH,{})),PH=LS.get("cm_cloud_photos",{});let n=0;for(const id of Object.keys(m)){const r=recipes[id];
     if(r&&r.photo&&r.cloudPhoto&&(PH[id]||{}).p===String(r.photo)&&r.cloudPhoto.includes("-photo-"+r.photo+".jpg")){delete m[id];n++;}}
    if(n)try{localStorage.setItem(RPH,JSON.stringify(m));}catch(e){}}
-  LS.set("cm_cloudhash",H);LS.set("cm_recipes",recipes);return added;}
+  if(typeof collapseDuplicateRecipes==="function")try{collapseDuplicateRecipes();}catch(e){}
+  LS.set("cm_cloudhash",H);LS.set("cm_recipes",recipes);
+  try{await cmCorrectionsRefresh(sb,uid);}catch(e){}
+  return added;}
+/* Corrections du foyer : relues à chaque synchronisation. Vide tant qu'elles ne sont pas activées sur le serveur. */
+async function cmCorrectionsRefresh(sb,uid){
+  const res=await cmCorr.refresh(sb,uid);
+  if(!res.changed)return false;
+  let moved=false;
+  for(const it of res.updated){
+    if(((menu.corrCarried||{})[it.recipe_id]||0)>=it.rev)continue; // déjà reporté (par cet appareil ou un autre)
+    const pairs=CarnetCorrections.renames(it.content,toBase);
+    if(!pairs.length)continue;
+    CarnetCorrections.carry(menu,pairs);(menu.corrCarried||(menu.corrCarried={}))[it.recipe_id]=it.rev;moved=true;
+  }
+  if(moved)saveMenu();
+  lastRecHtml="";if(typeof render==="function")render();
+  return true;
+}
 function confirmNewer(){return true;}
 async function cloudSync(manual){
   if(cmDemoRepas())return;
   if(!cloudOn())return;
   if(cm96Flight) return cm96Flight;
   const before=cm96Lines(), m=$("#ac-sync");
+  const pullOnly=cmDiagSuspended();
+  cloud.syncErr="";
   cm96Flight=(async()=>{
-    try{if(m)m.textContent="⏳ Synchronisation…";const n=await cloudPull();await cloudPush();render();LS.set("cm_cloud_at",Date.now());cloud.msg="";if(m)m.textContent="✓ À jour · "+new Date().toLocaleTimeString("fr-FR");if(n&&!manual)toast(`🆕 ${n} recette${n>1?"s":""} de la base commune`);cm96Diff(before);}
-    catch(e){if(m)m.textContent="Synchro impossible pour l'instant : "+(e.message||"réseau ?");}
+    try{if(m)m.textContent=pullOnly?"⏳ Lecture cloud…":"⏳ Synchronisation…";
+    let n=0;
+    if(!pullOnly&&LS.get("cm_cloud_dirty",false))await cloudPush();
+    if(LS.get("cm_cloud_dirty",false)&&!pullOnly){
+      const shopOnlyPending=typeof cmHasShopPending==="function"&&cmHasShopPending()&&!(typeof cmHasMenuPending==="function"&&cmHasMenuPending());
+      if(!shopOnlyPending){
+        const err=cloud.syncErr||(cloud.lastErr&&cloud.lastErr[0])||"push_pending";
+        throw new Error(err&&String(err).length<120?"cloud_sync:"+err:"cloud");
+      }
+    }
+    n=await cloudPull();
+    if(!pullOnly)await cloudPush();
+    render();LS.set("cm_cloud_at",Date.now());cloud.msg="";cloud.syncErr="";if(m)m.textContent="✓ À jour · "+new Date().toLocaleTimeString("fr-FR");if(n&&!manual&&!pullOnly)toast(`🆕 ${n} recette${n>1?"s":""} de la base commune`);if(!pullOnly)cm96Diff(before);}
+    catch(e){cloud.syncErr=(e&&e.message)||"réseau ?";if(m)m.textContent="Synchro impossible pour l'instant : "+cloud.syncErr;throw e;}
     finally{cm96Flight=null;}
   })();
   return cm96Flight;
 }
 async function cloudMigrate(){if(!cloud.admin)return;const sb=cloud.sb;toast("⏳ Vérification de la base commune…");
   // what is really in the common book (not what this phone believes)
-  const exist=new Map();let f=0;for(;;){const{data,error}=await sb.from("recipes").select("legacy_id,author_id").range(f,f+999);if(error){toast("Base inaccessible : "+error.message);return;}(data||[]).forEach(x=>exist.set(x.legacy_id,x.author_id));if(!data||data.length<1000)break;f+=1000;}
+  const exist=new Map(),baseIds=new Set();let f=0;for(;;){const{data,error}=await sb.from("recipes").select("id,legacy_id,author_id").range(f,f+999);if(error){toast("Base inaccessible : "+error.message);return;}(data||[]).forEach(x=>{exist.set(x.legacy_id,x.author_id);baseIds.add(String(x.id));});if(!data||data.length<1000)break;f+=1000;}
   let fixed=0;for(const[id,r]of Object.entries(recipes))if(exist.has(id)&&!r.cloudAuthor){r.cloudAuthor=exist.get(id);fixed++;}
   if(fixed)LS.set("cm_recipes",recipes);
-  const todo=Object.keys(recipes).filter(id=>!recipes[id].shared&&!exist.has(id));
+  const todo=Object.keys(recipes).filter(id=>!recipes[id].shared&&!exist.has(id)&&!cloudAliasId(id,exist,baseIds));
   if(!todo.length){cloud.msg=`✓ Tout est déjà dans la base commune (${exist.size} recettes).`;toast(cloud.msg);renderAcct();return;}
   if(!confirm(`${todo.length} recette${todo.length>1?"s":""} de ce téléphone ne ${todo.length>1?"sont":"est"} pas encore dans la base commune. Les envoyer à votre nom ?`))return;
   const H=LS.get("cm_cloudhash",{});todo.forEach(id=>{delete H[id];delete recipes[id].cloudAuthor;});H.__all=1;LS.set("cm_cloudhash",H);toast("⏳ Envoi des recettes…");
@@ -303,7 +614,33 @@ var fromMz=false;
 // hidden copy inside Maisonnée: no password field, so the iPhone never offers to save a password for it
 if(new URLSearchParams(location.search).get("arriere-plan")){const strip=()=>document.querySelectorAll('input[type=password]').forEach(i=>{i.type="text";i.autocomplete="off";i.value="";});
   strip();new MutationObserver(strip).observe(document.body,{childList:true,subtree:true});}
-setTimeout(cloudInit,800);applyRoleUi();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&cloudOn())cloudSync();});
+(function mzBgAuthBridge(){
+  const bg=new URLSearchParams(location.search).get("arriere-plan");
+  if(!bg||window.parent===window){setTimeout(()=>{cloudInit().catch(()=>{});},800);return;}
+  let bootT=null,booted=false;
+  const runInit=()=>{if(booted)return;booted=true;clearTimeout(bootT);cloudInit().catch(()=>{});};
+  window.addEventListener("message",async e=>{
+    if(e.origin!==location.origin||!e.data||e.data.type!=="cm-seed-auth"||!e.data.session) return;
+    try{const sb=await sbc();const{error}=await sb.auth.setSession(e.data.session);if(error)throw error;await cloudSession((await sb.auth.getSession()).data.session);runInit();}
+    catch(err){cloud.initErr=(err&&err.message)||String(err||"auth");}
+  });
+  try{window.parent.postMessage({type:"cm-request-auth"},location.origin);}catch(e){}
+  bootT=setTimeout(runInit,5000);
+})();
+function cmDeferCloudFlushForShop(){
+  try{
+    if(typeof cmHasShopPending==="function"&&cmHasShopPending())return true;
+    const raw=localStorage.getItem("cm_shop_pending");
+    if(raw&&raw.length>2) return true;
+  }catch(e){}
+  return false;
+}
+applyRoleUi();document.addEventListener("visibilitychange",()=>{
+  if(!cloudOn())return;
+  if(document.visibilityState==="hidden"){if(!cmDeferCloudFlushForShop())cloudNow();}
+  else cloudSync();
+});
+window.addEventListener("pagehide",()=>{if(cloudOn()&&!cmDeferCloudFlushForShop())cloudNow();});
 /* ---------- boot ---------- */
 {const v=$("#v-wine"),inn=$("#winesIn");while(inn.firstChild)v.appendChild(inn.firstChild);const h=v.querySelector(".row");if(h){h.querySelector("[data-act=closeWines]")?.remove();}
   const b=document.createElement("p");b.className="muted";b.style.cssText="margin:0;font-size:13px";b.textContent="Vos bouteilles : ajoutez-les avec leur appellation, type, millésime et quantité ; touchez − / + quand vous en ouvrez ou en achetez. Liez un vin à une recette ou à un repas prévu dans sa fiche.";h&&h.after(b);}
@@ -326,15 +663,20 @@ function applyPacks(){
   if(menu.packs&&menu.packs.length!==done.length){LS.set("cm_recipes",recipes);LS.set("cm_menu",menu);scheduleSync();
     if(added)setTimeout(()=>toast(added+" nouvelles recettes ajoutées au carnet"),400);}
 }
+try{
 if(typeof ensureDemoRepasData==="function")ensureDemoRepasData();
 if(typeof cmDemoRepas==="function"&&cmDemoRepas()){recipes=LS.get("cm_recipes",{});menu=normMenu(LS.get("cm_menu",{}));}
-else{recipes=LS.get("cm_recipes",null)||JSON.parse(JSON.stringify(SEED));menu=normMenu(LS.get("cm_menu",{}));} // copie : la graine intégrée ne doit jamais bouger
+else{const storedR=LS.get("cm_recipes",null);recipes=(storedR&&typeof storedR==="object"&&Object.keys(storedR).length)?storedR:JSON.parse(JSON.stringify(SEED));menu=normMenu(LS.get("cm_menu",{}));
+  try{if(cmAllowLocalWeekHydrate()){const b=JSON.parse(localStorage.getItem("cm_menu_backup")||"null");if(b&&b.menu&&b.menu.weeks&&typeof mergeWeeksPreferFuller==="function"){const mw=mergeWeeksPreferFuller(b.menu.weeks,menu.weeks||{});if(J(mw)!==J(menu.weeks||{})){menu=normMenu(Object.assign({},menu,{weeks:mw}));try{cmStoreMenuRaw(menu);}catch(e){}}}}}catch(e){}
+  if(typeof cmMenuIdbHydrate==="function")cmMenuIdbHydrate();
+  try{if(typeof collapseDuplicateRecipes==="function")collapseDuplicateRecipes();}catch(e){}} // copie : la graine intégrée ne doit jamais bouger
 render();
 setStatus(sync?"pending":"off");
-if(sync)runSync();
-startImportPolling();
+if(sync&&typeof runSync==="function")runSync();
+if(typeof startImportPolling==="function")startImportPolling();
 renderNow(); setInterval(renderNow,20000);
 setTimeout(resumeIfNeeded,120); // back from a website after the phone closed the app: reopen the same place
+}catch(e){console.warn("Démarrage Carnet",e);try{if(typeof render==="function")render();}catch(_){}}
 // the link stays in the address: an app added to the home screen from it keeps following the book (on iPhone its storage is separate from Safari)
 (()=>{const m=location.search.match(/[?&]carnet=([^&]+)/);if(m){const u=followUrl(decodeURIComponent(m[1]));if(u&&!follows.some(f=>f.url===u))addFollow(u);}
   refreshFollows();pollSubs();pollPropAcks();document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){refreshFollows();pollSubs();pollPropAcks();}});})();
@@ -387,8 +729,6 @@ document.addEventListener("visibilitychange",()=>{if(document.visibilityState===
     view=ORDER[j];LS.set("cm_view",view);render();window.scrollTo(0,0);
     const v=$("#v-"+view);if(v){v.classList.remove("swipe-l","swipe-r");void v.offsetWidth;v.classList.add(dx<0?"swipe-l":"swipe-r");}},{passive:true});})();
 /* going back: when a window opened from another one is closed, the first one comes back */
-let sheetBack=[], sheetPrev=new Set();
-function clearSheetBack(){sheetBack=[];}
 (()=>{const openSet=()=>new Set([...document.querySelectorAll(".sheet")].filter(s=>!s.hidden).map(s=>s.id));
   let t=null;
   const check=()=>{t=null;const now=openSet(),opened=[...now].filter(x=>!sheetPrev.has(x)),closed=[...sheetPrev].filter(x=>!now.has(x));
@@ -409,7 +749,7 @@ function clearSheetBack(){sheetBack=[];}
   document.querySelectorAll(".sheet").forEach(s=>mo.observe(s,{attributes:true,attributeFilter:["hidden"]}));
   sync();})();
 /* updates: check on every opening and reload as soon as a new version is published */
-if("serviceWorker" in navigator){
+if("serviceWorker" in navigator && !new URLSearchParams(location.search).get("arriere-plan")){
   const hadSW=!!navigator.serviceWorker.controller; let reloading=false;
   navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).then(reg=>{
     const check=()=>{try{reg.update();}catch(e){}};
@@ -462,25 +802,26 @@ document.addEventListener("click",e=>{
     const result=[];
     for(const day of selectedShopDates()) for(const [meal] of MEALS){
       const slot=day.wk[slotKey(day.dn,meal)];
-      if(!slot||!slot.lock||!recipes[slot.id]||slot.mealState==="Courses faites"||slot.shopBought)continue;
+      if(!slot||!recipes[slot.id]||slot.mealState==="Courses faites"||slot.shopBought||slot.mealState==="Terminé")continue;
       const lines=typeof cmMealLines==="function"?cmMealLines(slot):[];
-      if(!lines.length)continue;
+      const locked=!!(slot.lock||slot.mealState==="En courses");
+      const complete=!lines.length||(typeof cmLineInCart==="function"&&lines.every(line=>cmLineInCart(line)));
       const id=ymd(mondayOf(day.d))+"|"+slotKey(day.dn,meal);
       result.push({id,week:ymd(mondayOf(day.d)),slot:slotKey(day.dn,meal),name:recipes[slot.id].name,
-        complete:lines.every(line=>cmLineInCart(line))});
+        complete:complete||locked});
     }
     return result;
   }
   // Called by finishTrip BEFORE checked items are cleared, then applied AFTER
   // the purchase is recorded. Shared by Carnet and Maisonnée's embedded iframe.
-  window.maisonneeFinishEligibleMeals=()=>eligible().filter(x=>x.complete).map(x=>x.id);
+  window.maisonneeFinishEligibleMeals=()=>eligible().map(x=>x.id);
   window.maisonneeApplyFinishedMeals=function(ids){
     let changed=0;
     for(const id of ids){
       const split=id.indexOf("|");if(split<0)continue;
       const week=id.slice(0,split),key=id.slice(split+1);
       const slot=(menu.weeks||{})[week]?.[key];
-      if(!slot||!slot.lock||!recipes[slot.id]||slot.mealState==="Courses faites"||slot.shopBought)continue;
+      if(!slot||!recipes[slot.id]||slot.mealState==="Courses faites"||slot.shopBought||slot.mealState==="Terminé")continue;
       if(typeof cmMarkBought==="function")cmMarkBought(slot);
       else{slot.mealState="Courses faites";slot.keep=true;slot.lock=true;slot.shopBought=true;}
       changed++;
@@ -527,4 +868,52 @@ document.addEventListener("click",e=>{
       if(done.length){done.forEach(x=>offered.add(x.id));offer(done);}
     },0);
   },true);
+})();
+/* iPhone : le tiré pour actualiser n’existe pas en icône d’accueil — on le fait ici. */
+(function cmPullRefresh(){
+  const THRESH=72;
+  let y0=0,dy=0,armed=false,pulling=false,busy=false;
+  function bar(){
+    let el=document.getElementById("cmPull");
+    if(!el){el=document.createElement("div");el.id="cmPull";el.className="cm-pull";el.hidden=true;el.setAttribute("role","status");document.body.appendChild(el);}
+    return el;
+  }
+  function atTop(){
+    if([...document.querySelectorAll(".sheet")].some(s=>!s.hidden))return false;
+    return (window.scrollY||document.documentElement.scrollTop||0)<=4;
+  }
+  async function run(){
+    if(busy)return;busy=true;
+    const el=bar();el.hidden=false;el.classList.add("is-busy");el.classList.remove("is-ready");
+    el.style.setProperty("--mz-pull-y","28px");el.textContent="Actualisation…";
+    try{
+      if(typeof cloudSync==="function")await cloudSync();
+      if(typeof pontSync==="function")await pontSync();
+      if(typeof render==="function")render();
+      el.textContent="C’est à jour";
+      if(typeof toast==="function")toast("C’est à jour.");
+    }catch(e){el.textContent="Actualisation impossible";}
+    setTimeout(()=>{el.hidden=true;el.classList.remove("is-busy");busy=false;},800);
+  }
+  window.cmPullRefresh=run;
+  document.addEventListener("touchstart",e=>{
+    if(busy||e.touches.length!==1||!atTop()||(e.target.closest&&e.target.closest("input,textarea,select,.sheet,.tabs"))){armed=false;return;}
+    y0=e.touches[0].clientY;dy=0;pulling=false;armed=true;
+  },{passive:true});
+  document.addEventListener("touchmove",e=>{
+    if(!armed||busy)return;
+    dy=e.touches[0].clientY-y0;
+    if(dy<14||!atTop()){pulling=false;const el=bar();if(!el.classList.contains("is-busy"))el.hidden=true;return;}
+    pulling=true;
+    const el=bar();el.hidden=false;el.classList.toggle("is-ready",dy>=THRESH);
+    el.textContent=dy>=THRESH?"Relâchez pour actualiser":"Tirer pour actualiser";
+    el.style.setProperty("--mz-pull-y",Math.min(dy*0.42,92)+"px");
+    if(e.cancelable)e.preventDefault();
+  },{passive:false});
+  document.addEventListener("touchend",()=>{
+    if(!armed)return;armed=false;
+    const el=bar();el.style.setProperty("--mz-pull-y","28px");
+    if(pulling&&dy>=THRESH)run();else if(!busy)el.hidden=true;
+    pulling=false;
+  },{passive:true});
 })();
