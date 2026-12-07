@@ -22,7 +22,8 @@ function renderShop(items,extras,ids){
   const groups=RAYONS.map(ry=>({ry,its:items.filter(i=>aisleOf(i)===ry).sort((a,b)=>a.n.localeCompare(b.n,"fr"))})).filter(g=>g.its.length);
   const drive=(n,ref)=>!curDrive()?"":`<a class="drive" href="${driveUrl(n)}" target="_blank" rel="noopener" data-act="driveGo" data-ref="${esc(ref)}" aria-label="Chercher ${esc(n)} sur ${esc((curDrive()||{n:""}).n)}">Drive ↗</a>`;
   const cartBtn=ref=>`<button type="button" class="have on" data-act="cartUndo" data-ref="${esc(ref)}" aria-label="Retirer du panier">Au panier ✓</button>`;
-  const missTag=d=>d?`<span class="miss">Pas trouvé le ${esc(shortDate(parseYmd(d)))}</span>`:"";
+  /* Au-delà de deux semaines, « Pas trouvé » ne renseigne plus : on ne l'affiche pas. */
+  const missTag=d=>d&&d>=ymd(addDays(new Date(),-14))?`<span class="miss">Pas trouvé le ${esc(shortDate(parseYmd(d)))}</span>`:"";
   let h=groups.map(g=>`<div class="rayon"><div class="rayon-h"><h4>${esc(g.ry)}</h4><button type="button" class="link" data-act="haveRayon" data-r="${esc(g.ry)}">J'ai tout ce rayon</button></div>${g.its.map(i=>
 {const inCart=!!menu.checked[i.key];return`<div class="item${inCart?" done":""}" style="cursor:default"><span class="ing-slot">${IngredientEmoji.html(i.n)}</span>
       <span class="nm">${esc(i.n)} ${inCart?"":drive(i.n,"k:"+i.key)}${missTag((menu.missed||{})[i.key])}${i.from.length?`<span class="from">Pour : ${esc(typeof shopFromJoin==="function"?shopFromJoin(i.from):i.from.join(" · "))}</span>`:""}</span><span class="q">${esc(fmt(i.q,i.u))}</span>${inCart?cartBtn("k:"+i.key):`<button type="button" class="have" data-act="haveIt" data-k="${esc(i.key)}" aria-label="J'ai déjà ${esc(i.n)}">J'ai déjà</button>`}<button type="button" class="x it-del" data-act="shopDel" data-k="${esc(i.key)}" aria-label="Effacer ${esc(i.n)} de la liste">✕</button></div>`;}).join("")}</div>`).join("");
@@ -125,10 +126,68 @@ function shopFinishAbort(msg,code){
   finishAsk=false;
   return { ok:false, message:msg, code:code||"shop_commit" };
 }
+/* « J'ai déjà » vit sur la ligne partagée (have_until), pas seulement dans menu.have. */
+function shopFinishHaveKeys(items){
+  const keys=new Set();
+  let rows=[],active=null;
+  try{
+    const p=window.parent&&window.parent!==window?window.parent:null;
+    if(p&&p.S&&Array.isArray(p.S.shop)){rows=p.S.shop;active=p.mzShopHaveActive;}
+  }catch(e){}
+  for(const i of items||[]){
+    if(!i||!i.key)continue;
+    if(typeof isHave==="function"&&isHave(i)){keys.add(i.key);continue;}
+    const row=rows.find(r=>r&&String(r.source||"")==="carnet:"+i.key);
+    if(row&&row.have_until&&(typeof active==="function"?active(row):true))keys.add(i.key);
+  }
+  return keys;
+}
+/* Les repas encore « En courses » sur les jours calculés (même marqués achetés par une ancienne incohérence). */
+function shopFinishOpenMeals(){
+  const ids=[];
+  for(const x of selectedShopDates())for(const[m]of MEALS){
+    const s=x.wk[slotKey(x.dn,m)];
+    if(!s||!recipes[s.id]||s.mealState==="Courses faites"||s.mealState==="Terminé")continue;
+    if(s.mealState==="En courses"||(s.lock&&!s.shopBought))ids.push(ymd(mondayOf(x.d))+"|"+slotKey(x.dn,m));
+  }
+  return ids;
+}
+/* Un repas n'est « acheté » que si aucun de ses ingrédients ne reste à prendre. */
+function shopFinishCompleteMeals(ids,remaining){
+  const base=k=>String(k).split("#")[0].split("|nouvelle-preparation:")[0];
+  const left=new Set((remaining||[]).map(i=>base(i.key)));
+  return (ids||[]).filter(id=>{
+    const cut=id.indexOf("|"),slot=cut<0?null:((menu.weeks||{})[id.slice(0,cut)]||{})[id.slice(cut+1)];
+    if(!slot||typeof cmMealLines!=="function")return false;
+    return !cmMealLines(slot).some(line=>line.keys.some(k=>left.has(base(k))));
+  });
+}
+/* menu.bought ne garde que ce qu'attendent les repas encore ouverts. */
+function shopFinishTrimBought(keys){
+  const saved=menu.bought||{};
+  menu.bought={};
+  let need=null;
+  try{need=shopping(true,{settle:false});}catch(e){}
+  menu.bought=saved;
+  if(!need||need.blocked||need.complete===false)return;
+  const open=new Map(need.map(i=>[i.key,i.q]));
+  const bought=Object.assign({},saved);
+  for(const k of keys){
+    if(!bought[k])continue;
+    const q=Math.min(bought[k].q,open.get(k)||0);
+    if(q>0.0001)bought[k]=Object.assign({},bought[k],{q});else delete bought[k];
+  }
+  menu.bought=bought;
+}
 async function finishTrip(){
-  const completedMealIds=typeof window.maisonneeFinishEligibleMeals==="function" ? window.maisonneeFinishEligibleMeals() : [];
+  const eligibleMealIds=shopFinishOpenMeals();
   const today=ymd(new Date()), until=haveUntil()>today?haveUntil():today;
   const items=shopping();
+  const every=shopping(true,{settle:false}); /* « J'ai déjà » est absent de shopping() */
+  const haveKeys=shopFinishHaveKeys(every);
+  const toBuy=items.filter(i=>!haveKeys.has(i.key)||menu.checked[i.key]);
+  const remaining=toBuy.filter(i=>!menu.checked[i.key]);
+  const completedMealIds=shopFinishCompleteMeals(eligibleMealIds,remaining);
   const finishRemovedKeys=typeof shopNoteFinishRemoved==="function"?shopNoteFinishRemoved(items):[];
   const snap=JSON.stringify({
     checked:menu.checked,bought:menu.bought,missed:menu.missed,extras:menu.extras,trips:menu.trips,weeks:menu.weeks,
@@ -144,26 +203,40 @@ async function finishTrip(){
     }
     const shopRes=await cmFlushShopIfPending();
     const ack=shopFinishCommitConfirmed(shopRes);
-    if(!ack.ok)return shopFinishAbort(ack.message||"Enregistrement des courses indisponible pour le moment.",ack.code||"shop_commit");
+    if(!ack.ok&&ack.code!=="empty")return shopFinishAbort(ack.message||"Enregistrement des courses indisponible pour le moment.",ack.code||"shop_commit");
   }
-  const next=applyFinishTrip(menu,items,today,until,RAYONS);
+  const next=applyFinishTrip(menu,toBuy,today,until,RAYONS);
+  /* Ce qu'on a déjà à la maison compte comme couvert (sans entrer dans l'historique des achats). */
+  for(const i of every){
+    if(!haveKeys.has(i.key)||menu.checked[i.key])continue;
+    const b=next.bought[i.key];
+    next.bought[i.key]={q:(b&&b.until>=today?b.q:0)+i.q,until:b&&b.until>until?b.until:until};
+    delete next.missed[i.key];
+  }
   menu.bought=next.bought;menu.missed=next.missed;menu.extras=next.extras;menu.checked=next.checked;menu.trips=next.trips;menu.buyLog=next.buyLog;
   if(typeof extraForget==="function")doneExtras.forEach(x=>extraForget(x.t));
   const previewShopOnly=typeof cmPreviewAbShopOnly==="function"&&cmPreviewAbShopOnly();
   if(!previewShopOnly){
     try {
       const sel=typeof selectedShopDates==="function"?selectedShopDates():[];
-      if(sel.length) menu.shopBoughtUntil=sel[sel.length-1].key+"|soir";
+      if(sel.length&&!remaining.length) menu.shopBoughtUntil=sel[sel.length-1].key+"|soir";
     } catch(e) {}
     // A confirmed shopping trip completes only the planned meals whose ingredients
     // were all checked (or already available). Unrelated extras never block them.
-    if(completedMealIds.length && typeof window.maisonneeApplyFinishedMeals==="function"){
-      window.maisonneeApplyFinishedMeals(completedMealIds);
+    for(const id of completedMealIds){
+      const cut=id.indexOf("|"),slot=((menu.weeks||{})[id.slice(0,cut)]||{})[id.slice(cut+1)];
+      if(slot&&typeof cmMarkBought==="function")cmMarkBought(slot);
     }
     try {
       if (typeof healMealsBoughtFromTrips === "function") healMealsBoughtFromTrips(menu, recipes, today);
     } catch (e) {}
   }
+  const settled=new Set(every.filter(i=>haveKeys.has(i.key)||next.bought[i.key]).map(i=>i.key));
+  for(const id of completedMealIds){
+    const cut=id.indexOf("|"),slot=((menu.weeks||{})[id.slice(0,cut)]||{})[id.slice(cut+1)];
+    if(slot&&typeof cmMealLines==="function")cmMealLines(slot).forEach(line=>line.keys.forEach(k=>settled.add(String(k).split("#")[0])));
+  }
+  shopFinishTrimBought(settled);
   lastFinish=snap; finishAsk=false;
   if (typeof markShopEdit === "function") markShopEdit();
   $("#storeSheet").hidden=true; render(); saveMenu();
@@ -171,7 +244,7 @@ async function finishTrip(){
     const postRes = await householdFinishShop();
     if (postRes && postRes.ok === false && !postRes.skipped) {
       const ack = shopFinishCommitConfirmed(postRes);
-      if (!ack.ok) return shopFinishAbort(ack.message || "Le serveur n'a pas confirmé la fin des courses.", ack.code || "shop_commit");
+      if (!ack.ok && ack.code !== "empty") return shopFinishAbort(ack.message || "Le serveur n'a pas confirmé la fin des courses.", ack.code || "shop_commit");
     }
     if (typeof cmHasShopPending === "function" && cmHasShopPending()) {
       if (typeof cmFlushShopIfPending !== "function") {
@@ -179,14 +252,14 @@ async function finishTrip(){
       }
       const lateRes = await cmFlushShopIfPending();
       const lateAck = shopFinishCommitConfirmed(lateRes);
-      if (!lateAck.ok) return shopFinishAbort(lateAck.message || "Synchronisation finale des courses refusée.", lateAck.code || "shop_commit");
+      if (!lateAck.ok && lateAck.code !== "empty") return shopFinishAbort(lateAck.message || "Synchronisation finale des courses refusée.", lateAck.code || "shop_commit");
     }
   } else if (typeof householdFinishShop === "function") {
     await householdFinishShop();
   }
   if (typeof cloudNow === "function") cloudNow(); else if (typeof cloudPush === "function") cloudPush();
   const doneMsg=`Courses terminées : ${next.got.length} article${next.got.length>1?"s":""} acheté${next.got.length>1?"s":""}`;
-  return { ok:true, got:next.got, message:doneMsg };
+  return { ok:true, got:next.got, meals:completedMealIds.slice(), message:doneMsg };
 }
 function undoFinish(){
   if(!lastFinish)return;

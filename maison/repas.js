@@ -1134,14 +1134,14 @@ async function mzFlushSharedMenuNow() {
     return mzFlushFail((e && e.code) || "error", (e && e.message) || "Menu non enregistré");
   }
 }
-async function mzWriteMealRowStatus(k, state) {
+async function mzWriteMealRowStatus(k, state, week) {
   try {
     if (typeof repasDemoMode === "function" && repasDemoMode()) return;
     if (!mzIsCloud()) return;
     if (typeof loadSb === "function") await loadSb();
     const hid = S.hh && S.hh.id;
     const [dn, m] = String(k || "").split("|");
-    const day = addDays(rWeek, RDAYS.indexOf(dn));
+    const day = addDays(week || rWeek, RDAYS.indexOf(dn));
     if (!sb || !hid || !day || (m !== "midi" && m !== "soir")) return;
     const { error } = await sb.from("meals").update({
       meal_state: state,
@@ -1155,6 +1155,28 @@ async function mzWriteMealRowStatus(k, state) {
     }
   } catch (e) { console.warn("mzWriteMealRowStatus", e); }
 }
+/* Fin des courses : la table des repas doit suivre, sinon l'ancien « En courses »
+   revient au démarrage et toute la liste est recalculée. ids = "semaine|Jour|moment". */
+async function mzFinishMealRows(ids, state) {
+  for (const id of ids || []) {
+    const cut = String(id).indexOf("|");
+    if (cut < 0) continue;
+    const week = String(id).slice(0, cut), k = String(id).slice(cut + 1);
+    await mzWriteMealRowStatus(k, state, week);
+    const s = S.carnetPlan && S.carnetPlan.weeks && S.carnetPlan.weeks[week] && S.carnetPlan.weeks[week][k];
+    if (s) {
+      s.mealState = state; s.lock = true; s.keep = true; s.stAt = s.edAt = Date.now();
+      if (state === "Courses faites") s.shopBought = true; else delete s.shopBought;
+    }
+    if (window.mzStatusHold) delete window.mzStatusHold[id];
+    try {
+      const bag = (typeof LS !== "undefined" && LS.get(mzStatusHoldLsKey(), {})) || {};
+      if (bag[id]) { delete bag[id]; LS.set(mzStatusHoldLsKey(), bag); }
+    } catch (_) {}
+  }
+  if (typeof saveLocal === "function") saveLocal();
+}
+window.mzFinishMealRows = mzFinishMealRows;
 async function rPushStatusCloud(k, state) {
   try {
     if (typeof repasDemoMode === "function" && repasDemoMode()) return;

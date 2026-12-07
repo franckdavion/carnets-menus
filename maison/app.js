@@ -400,6 +400,8 @@ function mzShopHaveUntilIsoFromMenuDate(ymd) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
   return d + "T23:59:59.000Z";
 }
+/* Le serveur répond « +00:00 », l'application écrit « .000Z » : on compare le jour. */
+function mzShopHaveDay(v) { const s = mzShopHaveUntilCanon(v); return s ? s.slice(0, 10) : null; }
 function mzShopHaveActive(row) {
   if (!row) return false;
   const u = mzShopHaveUntilCanon(row.have_until);
@@ -407,9 +409,13 @@ function mzShopHaveActive(row) {
   const t = Date.parse(u);
   return !Number.isNaN(t) && t >= Date.now();
 }
-function mzShopKeepNewerFields(prev, incoming) {
+function mzShopKeepNewerFields(prev, incoming, seen) {
   const byId = new Map();
   for (const r of prev || []) if (r && r.id) byId.set(r.id, r);
+  /* Un geste récent se compare à ce que l'écran montre, pas à l'ancienne copie du serveur :
+     sinon la réponse qui confirme « J'ai déjà » était remplacée par la valeur d'avant. */
+  const shownById = new Map();
+  for (const r of seen || []) if (r && r.id) shownById.set(r.id, r);
   return (incoming || []).map(row => {
     if (!row || !row.id) return row;
     const old = byId.get(row.id);
@@ -419,16 +425,14 @@ function mzShopKeepNewerFields(prev, incoming) {
     const touched = mzShopDoneTouch.get(String(row.id)) || 0;
     const haveTouched = mzShopHaveTouch.get(String(row.id)) || 0;
     const recent = (t) => t && Date.now() - t < 45000;
-    if (recent(touched) && !!old.done !== !!row.done) {
-      return Object.assign({}, row, { done: !!old.done });
+    const shown = shownById.get(row.id) || old;
+    if (recent(touched) && !!shown.done !== !!row.done) {
+      return Object.assign({}, row, { done: !!shown.done });
     }
-    if (recent(haveTouched) && mzShopHaveUntilCanon(old.have_until) !== mzShopHaveUntilCanon(row.have_until)) {
-      return Object.assign({}, row, { have_until: old.have_until == null ? null : old.have_until });
+    if (recent(haveTouched) && mzShopHaveDay(shown.have_until) !== mzShopHaveDay(row.have_until)) {
+      return Object.assign({}, row, { have_until: shown.have_until == null ? null : shown.have_until });
     }
     if (a && b && a > b) return old;
-    if (a && b && a === b && !!old.done !== !!row.done && recent(touched)) {
-      return Object.assign({}, row, { done: !!old.done });
-    }
     return row;
   });
 }
@@ -897,7 +901,7 @@ function mzServerShopRows(rows, rev) {
   const revStale = finite && mzShopSeenRev != null && n < mzShopSeenRev;
   if (revStale) return mzRefreshShopOverlay();
   if (mzShopHydrated && !revNewer && stamp && mzShopSnapAt && stamp < mzShopSnapAt) return mzRefreshShopOverlay();
-  const incoming = mzShopHydrated ? mzShopKeepNewerFields(S._shopServer, incoming0) : incoming0;
+  const incoming = mzShopHydrated ? mzShopKeepNewerFields(S._shopServer, incoming0, S.shop) : incoming0;
   if (typeof cmAdoptShopSnapshot === "function" && cmAdoptShopSnapshot(r, incoming) === false) {
     return mzRefreshShopOverlay();
   }

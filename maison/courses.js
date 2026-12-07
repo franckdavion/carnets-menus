@@ -1158,7 +1158,7 @@ function cxData() {
     const plan=visibleShopDates().map(x=>({key:x.key,lab:x.dn+" "+x.d.getDate(),w:ymd(mondayOf(x.d)),meals:MEALS.map(([m,lab])=>{const k=slotKey(x.dn,m),s=x.wk[k];
       return s&&recipes[s.id]?{k,id:s.id,m:lab,name:recipes[s.id].name,n:s.n||menu.people||4,lock:!!s.lock,state:["Proposé","Gardé","En courses","Courses faites","Terminé"].includes(s.mealState)?s.mealState:(s.lock?"En courses":s.keep?"Gardé":"Proposé")}:null;}).filter(Boolean)})).filter(d=>d.meals.length);
     const allShop=shopping(true,{settle:false});
-    const items=allShop.filter(i=>typeof isHave!=="function"||!isHave(i)).map(i=>({key:i.key,n:(menu.shopNameOverrides||{})[i.key]||i.n,qt:fmt(i.q,i.u)||"",r:typeof shopResolveAisle==="function"?shopResolveAisle(i.n,i.r):(RAYONS.includes(i.r)?i.r:"Divers"),from:i.from||[],on:!!menu.checked[i.key],miss:(menu.missed||{})[i.key]||""}));
+    const items=allShop.filter(i=>typeof isHave!=="function"||!isHave(i)).map(i=>({key:i.key,n:(menu.shopNameOverrides||{})[i.key]||i.n,qt:fmt(i.q,i.u)||"",r:typeof shopResolveAisle==="function"?shopResolveAisle(i.n,i.r):(RAYONS.includes(i.r)?i.r:"Divers"),from:i.from||[],on:!!menu.checked[i.key],miss:(m=>m>=ymd(addDays(new Date(),-14))?m:"")((menu.missed||{})[i.key]||"")}));
     const extras=(menu.extras||[]).map((x,ix)=>({ix,t:x.t,on:!!x.done,miss:x.missed||""}));
     const xr=Object.entries(menu.shopExtra||{}).filter(([id])=>recipes[id]).map(([id,n])=>({id,n,name:recipes[id].name,dup:validatedUses(id).length>0}));
     const have=allShop.filter(i=>typeof isHave==="function"&&isHave(i)).map(i=>({key:i.key,n:(menu.shopNameOverrides||{})[i.key]||i.n,qt:fmt(i.q,i.u)||""})).sort((a,b)=>a.n.localeCompare(b.n,"fr"));
@@ -2059,6 +2059,9 @@ document.addEventListener("click", async e => {
           break;
         }
         cxUndo = true;
+        const doneMeals = Array.from(finishRes.meals || [], String);
+        try { localStorage.setItem("mz_finish_meals", JSON.stringify(doneMeals)); } catch (_) {}
+        if (typeof mzFinishMealRows === "function") await mzFinishMealRows(doneMeals, "Courses faites");
         if (typeof loadCloud === "function") setTimeout(() => { try { loadCloud({ quiet: true }); } catch (_) {} }, 1200);
         msg = begin.skipped ? (finishRes.message || "Courses terminées (mode démo).") : (finishRes.message || "Courses terminées.");
       } finally { cxFinishInFlight = false; }
@@ -2075,6 +2078,11 @@ document.addEventListener("click", async e => {
         if (server && server.ok && server.menu_snapshot && typeof server.menu_snapshot === "object" && Object.keys(server.menu_snapshot).length) {
           menuRes = await cxApplyServerFinishMenu(server.menu_snapshot);
         }
+        try {
+          const back = JSON.parse(localStorage.getItem("mz_finish_meals") || "[]");
+          if (typeof mzFinishMealRows === "function") await mzFinishMealRows(back, "En courses");
+          localStorage.removeItem("mz_finish_meals");
+        } catch (_) {}
         if (!menuRes.ok && cxCarnetHasLastFinish()) {
           cclick({ act: "finishUndo" });
           menuRes = { ok: true, menu: true, source: "local_lastFinish" };

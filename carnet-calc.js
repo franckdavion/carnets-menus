@@ -323,7 +323,8 @@
         const inWindow = !!(until && when && whenLte(when, until));
         const covered = !until && !!(s.id && recipes && recipes[s.id] && got.size && mealIngredientsCovered(s, recipes, got));
         if (inWindow || covered) {
-          if (s.mealState !== "Courses faites" && !s.shopBought) { markSlotBought(s); n++; }
+          /* Un repas remis « En courses » est une demande explicite : la fin d'anciennes courses ne l'annule pas. */
+          if (s.mealState !== "Courses faites" && s.mealState !== "En courses" && !s.shopBought) { markSlotBought(s); n++; }
           continue;
         }
         if (s.mealState === "Courses faites" || s.shopBought) continue;

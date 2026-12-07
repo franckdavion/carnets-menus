@@ -1258,6 +1258,11 @@
     if (data.shop_rev != null && (fresh.shopRev == null || Number(data.shop_rev) >= Number(fresh.shopRev))) fresh.shopRev = Number(data.shop_rev);
     if (data.rows && (fresh.shopRev == null || data.shop_rev == null || Number(data.shop_rev) >= Number(fresh.shopRev))) fresh.shopServer = data.rows;
     let late = false;
+    const goneKeys = new Set();
+    const alreadyGone = i => !!(i && i.wanted && i.wanted.removed && data.rows && !data.rows[i.key] && !shopRowFromServer(data.rows, i));
+    fresh.intents.forEach(i => {
+      if (i && i.kind === "shop" && i.status === "conflict" && alreadyGone(i)) i.status = "saved";
+    });
     snap.forEach(s => {
       const cur = fresh.intents.find(i => i.id === s.id);
       if (!cur || cur.status !== "pending") return;
@@ -1266,7 +1271,10 @@
         late = true;
         return;
       }
-      if (hit.length) {
+      if (hit.length && alreadyGone(cur)) {
+        cur.status = "saved";
+        goneKeys.add(cur.key);
+      } else if (hit.length) {
         cur.status = "conflict";
         cur.server = data.rows && data.rows[cur.key] ? data.rows[cur.key] : (shopRowFromServer(data.rows, cur) || cur.before || null);
       } else if (cmShopServerAcksIntent(cur, data.rows)) {
@@ -1284,7 +1292,7 @@
       ok: true,
       applied: data.applied !== false && data.idempotent !== true,
       idempotent: !!data.idempotent,
-      conflicts: conflicts,
+      conflicts: conflicts.filter(c => !(c && goneKeys.has(c.key))),
       retry: false,
       shopRev: data.shop_rev,
       rows: data.rows || null,
