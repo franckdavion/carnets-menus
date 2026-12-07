@@ -93,6 +93,7 @@
       entry: id => map.get(id) || null,
       effective: (recipe, id) => (map.size ? apply(recipe, map.get(id)) : recipe),
       active: () => map.size > 0,
+      canEdit: () => !!(data && data.canEdit), // le foyer a activé les corrections et ce compte peut les écrire
       rev: () => (data && data.rev) || 0,
       clear() { if (!data) return false; write(null); return true; },
       /** Relit les corrections du foyer. Renvoie { changed, updated: [entrées nouvelles ou modifiées] }. Une panne garde le cache. */
@@ -106,8 +107,9 @@
         if (d.status !== "ok" || !Array.isArray(d.items)) return { changed: false, updated: [] };
         const before = new Map(((data && data.items) || []).map(i => [i.recipe_id, i.rev]));
         const updated = d.items.filter(i => before.get(i.recipe_id) !== i.rev);
-        const changed = !data || data.rev !== d.rev || updated.length > 0 || before.size !== d.items.length;
-        if (changed) write({ uid: userId, rev: d.rev, items: d.items });
+        const canEdit = d.can_edit === true;
+        const changed = !data || data.rev !== d.rev || !!data.canEdit !== canEdit || updated.length > 0 || before.size !== d.items.length;
+        if (changed) write({ uid: userId, rev: d.rev, canEdit, items: d.items });
         return { changed, updated };
       }
     };

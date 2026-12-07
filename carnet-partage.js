@@ -1468,13 +1468,13 @@ function renderRecSheet(){
   const html=`<div class="row rs-head"><span></span><button type="button" class="btn${fromMz?" primary":""}" data-act="closeRec">${fromMz?"← Retour à Maisonnée":"Fermer"}</button></div>
     ${ph?recPhotoBlock(id,true):`<div class="row">${recPhotoBlock(id)}</div>`}
     <div><h2>${r.fav?`<span title="Favorite" style="color:#e6a900">★ </span>`:""}${esc(r.name)}</h2><div class="muted" style="font-size:13px;margin-top:4px"><span class="tag">${esc(catsOf(r).join(" · "))}</span>${r.time?r.time+" min · ":""}${KIND_LABEL[kindOf(r)]}${isLight(r)?" · léger":""}${showOn("nut")?" · "+esc(fmtNut(nut,true)):""}${rt?` · <b class="rs-stars">${starTxt(rt.avg)}</b> (${rt.n})`:""}</div></div>
-    ${r.corr?`<div class="muted" style="font-size:13px">✎ <b>Corrigée par le foyer</b> · « Modifier » agit encore sur la recette d'origine.</div>`:""}${shBox}
+    ${r.corr?`<div class="muted" style="font-size:13px">✎ <b>Corrigée par le foyer</b> · ${cmCorrects(id)?"la recette d'origine est conservée.":"« Modifier » agit encore sur la recette d'origine."}</div>`:""}${shBox}
     ${recMealCtx&&W()[recMealCtx]&&W()[recMealCtx].id===id?`<div class="cm-meal-actions">${cmStatusChips(recMealCtx,W()[recMealCtx])}<div class="cm-meal-note">${W()[recMealCtx].lock?"🛒 Ce repas est inclus dans les courses.":"Ce repas n’est pas envoyé aux courses."}</div><div class="cm-meal-buttons"><button type="button" class="btn danger" data-act="cmRemoveMenu" data-k="${esc(recMealCtx)}">🗑️ Retirer du menu</button></div></div>`:""}
     <div class="rs-acts">
       <button type="button" data-act="fav" data-id="${esc(id)}" aria-pressed="${!!r.fav}"><span>${r.fav?"★":"☆"}</span>Favori</button>
       <button type="button" data-act="toggle" data-id="${esc(id)}"><span>📅</span>+ Menu</button>
       
-      <button type="button" data-act="editRec" data-id="${esc(id)}"><span>✏️</span>${r.shared?"Personnaliser":"Modifier"}</button><button type="button" data-act="variantRec" data-id="${esc(id)}"><span>📋</span>Créer une variante</button></div>
+      <button type="button" data-act="editRec" data-id="${esc(id)}"><span>✏️</span>${r.shared?"Personnaliser":"Modifier"}</button>${cmCorrects(id)?"":`<button type="button" data-act="variantRec" data-id="${esc(id)}"><span>📋</span>Créer une variante</button>`}</div>
     ${r.cloudBy?`<div class="muted" style="font-size:13px">👤 Ajoutée par <b>${esc(r.cloudBy)}</b></div>`:""}${proposeHtml(id)}${pageHtml(id)}
     <button type="button" class="btn primary rs-cook" data-act="cook" data-id="${esc(id)}">👨‍🍳 Cuisiner pas à pas</button>
     <div class="chips rs-tabs">${tab("ing","Ingrédients")}${tab("steps","Étapes"+(steps.length?" ("+steps.length+")":""))}${tab("info","Vin & infos")}</div>
@@ -1672,8 +1672,20 @@ function forkRecipeForEdit(id){
   toast("Version personnelle : l'originale du foyer est conservée");
   return nid;
 }
+/* Corrections activées pour le foyer : « Modifier » enregistre une correction ; aucune copie n'est créée, l'original ne change pas. */
+const cmCorrects=id=>cmCorr.canEdit()&&!!recipes[id]&&!recipes[id].shared&&!(typeof cmDemoRepas==="function"&&cmDemoRepas());
+async function cmOpenCorrection(id,tab){
+  if(!cloud.user){toast("Connectez-vous pour modifier la recette.");return;}
+  let sb;try{sb=await sbc();}catch(e){toast("Modification impossible hors connexion.");return;}
+  const uid=cloud.user.id,mine=typeof myCloudRecipe==="function"&&myCloudRecipe(id);
+  return CarnetEditeur.open({sb,userId:uid,key:id,catalog:DETAIL,ownModes:recipes[id]&&recipes[id].modes,client:"carnet",tab,
+    onRename:mine?(old)=>{const n=(prompt("Nouveau nom de la recette :",old)||"").trim();if(!n||n===old)return"";saveRecipe(id,Object.assign({},recipes[id],{name:n}));return n;}:null,
+    onSaved:async()=>{await cmCorrectionsRefresh(sb,uid);lastRecHtml="";render();if(!$("#recSheet").hidden)renderRecSheet();},
+    onClose:()=>{lastRecHtml="";if(!$("#recSheet").hidden)renderRecSheet();}});
+}
 function createRecipeVariant(id,week,slot){
   const r=recipes[id];if(!r)return;
+  if(cmCorrects(id)){cmOpenCorrection(id);return;}
   const nid=forkRecipeForEdit(id);
   if(nid===id){
     const n=JSON.parse(JSON.stringify(r));delete n.shared;delete n.sharedBy;delete n.cloudAuthor;
@@ -1688,6 +1700,7 @@ function createRecipeVariant(id,week,slot){
 }
 // edit any recipe from anywhere; a recipe of the household you cannot overwrite is copied once
 function editRecipe(id){const r=recipes[id];if(!r)return;
+  if(cmCorrects(id)){cmOpenCorrection(id);return;}
   id=forkRecipeForEdit(id);
   editBack=!$("#recSheet").hidden;if(editBack){recSheetId=id;$("#recSheet").hidden=true;}openSheet(id);}
 $("#sheet").addEventListener("click",e=>{if(e.target.id==="sheet")$("#sheet").hidden=true;});

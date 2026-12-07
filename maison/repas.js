@@ -2281,8 +2281,8 @@ function rEditIngredientsSheet(k) {
     <p class="group-h">Enregistrer les modifications</p>
     <div class="r-save-options" style="display:grid;gap:8px">
       <label class="card" style="padding:12px"><input type="radio" name="saveMode" value="meal" checked> <strong>Enregistrer pour ce repas</strong><br><small>La recette originale reste inchangée.</small></label>
-      <label class="card" style="padding:12px"><input type="radio" name="saveMode" value="original" ${meta.shared||rIsCorrected(rSlotRecipeId(k))?'disabled':''}> <strong>Enregistrer sur la recette existante</strong><br><small>Met à jour la recette pour tous ses futurs usages.</small></label>
-      <label class="card" style="padding:12px"><input type="radio" name="saveMode" value="variant"> <strong>Créer une nouvelle variante</strong><br><small>Conserve la recette originale.</small></label>
+      ${rCanCorrect() ? `<button type="button" class="btn" data-act="rCorrect" data-v="${esc(k)}" data-tab="ing">✏️ Modifier la recette pour tous les prochains repas</button>` : `<label class="card" style="padding:12px"><input type="radio" name="saveMode" value="original" ${meta.shared||rIsCorrected(rSlotRecipeId(k))?'disabled':''}> <strong>Enregistrer sur la recette existante</strong><br><small>Met à jour la recette pour tous ses futurs usages.</small></label>
+      <label class="card" style="padding:12px"><input type="radio" name="saveMode" value="variant"> <strong>Créer une nouvelle variante</strong><br><small>Conserve la recette originale.</small></label>`}
     </div>
     <div class="sheet-sticky btns"><button type="button" class="btn" data-act="rRecipeTab" data-v="${esc(k)}" data-tab="ing">Annuler</button><button type="submit" class="btn primary">✓ Enregistrer</button></div></form>`);
 }
@@ -2326,8 +2326,8 @@ function ingBlock(k, s) {
     </div>
     <details class="meal-options meal-options-inline"><summary aria-label="Options pratiques" title="Options pratiques">⚙️ Options</summary><div class="meal-actions">
         <button class="btn" data-act="rRecipe" data-v="${esc(k)}">📖 Voir la recette</button>
-        <button class="btn" data-act="rQuantities" data-v="${esc(k)}">✏️ Modifier les quantités</button>
-        <button class="btn" data-act="rVariant" data-v="${esc(k)}">Créer une variante</button>
+        ${rCanCorrect() ? `<button class="btn" data-act="rCorrect" data-v="${esc(k)}" data-tab="ing">✏️ Modifier la recette</button>` : `<button class="btn" data-act="rQuantities" data-v="${esc(k)}">✏️ Modifier les quantités</button>
+        <button class="btn" data-act="rVariant" data-v="${esc(k)}">Créer une variante</button>`}
         <button class="btn" data-act="rEditIngredients" data-v="${esc(k)}">Modifier les ingrédients</button>
         <button class="btn" data-act="rChoose" data-v="${esc(k)}" data-r="main">Choisir une autre recette</button>
         <button class="btn" data-act="rReroll" data-v="${esc(k)}">Autre idée</button>
@@ -2421,6 +2421,28 @@ function rRecipeSheet(k, tab) {
    Ils recopieraient donc la correction dans l'original : on les ferme pour ces recettes, jusqu'à l'éditeur de corrections. */
 function rIsCorrected(id) { try { return !!id && !!cev(`typeof rx==="function"&&!!(rx(${JSON.stringify(id)})||{}).corr`); } catch (_) { return false; } }
 function rSlotRecipeId(k) { try { return cj(`(()=>{const s=${slotJs(k)};return s&&s.id||""})()`); } catch (_) { return ""; } }
+/* Corrections activées pour le foyer : toute modification durable d'une recette passe par l'éditeur de corrections.
+   L'original ne change pas et aucune copie n'est créée. */
+function rCanCorrect() { try { if (!mzCorr || mode !== "cloud" || !window.CarnetEditeur) return false; mzCorr.reread(); return mzCorr.canEdit(); } catch (_) { return false; } }
+async function mzOpenCorrection(k, tab) {
+  cev(`curWeek=${JSON.stringify(rWeek)}`);
+  const id = rSlotRecipeId(k);
+  if (!id) return;
+  if (!sb || !user) { toast("Connectez-vous pour modifier la recette."); return; }
+  const info = cj(`(()=>{const r=recipes[${JSON.stringify(id)}];return r?{shared:!!r.shared,modes:r.modes||null}:null;})()`);
+  if (!info) return;
+  if (info.shared) { alert("Cette recette est partagée en lecture seule. Personnalisez-la dans le Carnet de menus."); return; }
+  let catalog = { recipes: {} };
+  try { const x = await fetch("../etapes-detaillees.json", { cache: "no-cache" }); if (x.ok) catalog = await x.json(); } catch (_) { toast("Modification impossible hors connexion."); return; }
+  return CarnetEditeur.open({ sb, userId: user.id, key: id, catalog, ownModes: info.modes, client: "maison", tab,
+    onSaved: async () => {
+      try { await cev(`(async()=>{if(cloud.user)await cmCorrectionsRefresh(await sbc(),cloud.user.id);})()`); } catch (e) { console.warn("corrections carnet", e); }
+      await mzCorrectionsRefresh();
+      if (typeof render === "function") render();
+    },
+    onClose: changed => { if (changed) rRecipeSheet(k, tab === "modes" ? "steps" : tab || "ing"); }
+  });
+}
 function rBlockCorrected(id) {
   if (!rIsCorrected(id)) return false;
   alert("Cette recette est corrigée par le foyer. Sa modification arrivera avec l'éditeur de corrections ; pour ce repas, modifie seulement ses ingrédients.");
@@ -2428,6 +2450,7 @@ function rBlockCorrected(id) {
 }
 function rEditStepsSheet(k) {
   cev(`curWeek=${JSON.stringify(rWeek)}`);
+  if (rCanCorrect()) { mzOpenCorrection(k, "steps"); return; }
   if (rBlockCorrected(rSlotRecipeId(k))) return;
   rPushSheetBack(() => rRecipeSheet(k, "steps"), "recipe:" + k);
   cev(`curWeek=${JSON.stringify(rWeek)}`);
@@ -2470,11 +2493,13 @@ function rVarList(k){
 }
 function rVarBlock(k){
   try{const v=rVarList(k);if(!v)return"";
+    if(rCanCorrect())return `<div class="btns" style="margin-top:18px"><button class="btn" data-act="rCorrect" data-v="${esc(k)}" data-tab="modes">✏️ Modifier les cuissons</button></div>`;
     return `<h4 style="margin:18px 0 6px">Variantes de cuisson</h4>${v.all.length?`<div class="list">${v.all.map(x=>`<div class="cx-item"><span class="nm">${RCOOK_ICON[x.m]||"🍽️"} ${esc(x.label)}${x.mine?"":' <span class="muted small">(catalogue)</span>'}</span>${x.mine?`<span><button class="btn" data-act="rVarEdit" data-v="${esc(k)}" data-m="${esc(x.m)}" aria-label="Modifier">✏️</button> <button class="btn" data-act="rVarDel" data-v="${esc(k)}" data-m="${esc(x.m)}" aria-label="Supprimer">🗑️</button></span>`:""}</div>`).join("")}</div>`:`<p class="muted small">Aucune variante pour cette recette.</p>`}<div class="btns" style="margin-top:8px"><button class="btn" data-act="rVarEdit" data-v="${esc(k)}" data-m="">➕ Ajouter une variante</button></div>`;
   }catch(_){return"";}
 }
 function rVarSheet(k,mk){
   cev(`curWeek=${JSON.stringify(rWeek)}`);
+  if (rCanCorrect()) { mzOpenCorrection(k,"modes"); return; }
   if (rBlockCorrected(rSlotRecipeId(k))) return;
   rPushSheetBack(()=>rRecipeSheet(k,"steps"),"recipe:"+k);
   cev(`curWeek=${JSON.stringify(rWeek)}`);
@@ -2514,6 +2539,7 @@ document.addEventListener("submit",async e=>{
 });
 async function rVarDelete(k,mk){
   cev(`curWeek=${JSON.stringify(rWeek)}`);
+  if (rCanCorrect()) { mzOpenCorrection(k,"modes"); return; }
   if (rBlockCorrected(rSlotRecipeId(k))) return;
   if(!mk||!confirm("Supprimer cette variante ? La recette de base ne change pas."))return;
   cev(`curWeek=${JSON.stringify(rWeek)}`);
@@ -2578,6 +2604,7 @@ document.addEventListener("submit",async e=>{
 // Édition ciblée des quantités de la recette, sans changer les emojis existants.
 function rQuantitiesSheet(k) {
   cev(`curWeek=${JSON.stringify(rWeek)}`);
+  if (rCanCorrect()) { mzOpenCorrection(k, "ing"); return; }
   if (rBlockCorrected(rSlotRecipeId(k))) return;
   rPushSheetBack(() => mealSlotSheet(k));
   cev(`curWeek=${JSON.stringify(rWeek)}`);
@@ -2999,7 +3026,7 @@ const slotJs = k => `W()[${JSON.stringify(k)}]`;
 document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b || !String(b.dataset.act).startsWith("r")) return;
   const v = b.dataset.v, act = b.dataset.act;
-  if (!["rCarnetRetry", "rPortion", "rPortionCustom", "rRecipeTab", "rRecipeServ", "rRecipeFav", "rEditSteps", "rVarEdit", "rVarDel", "rFryer", "rStepAdd", "rStepUp", "rStepDown", "rStepDelete", "rCook", "rCookNext", "rCookPrev", "rCookRecipe", "rCookBack", "rCookExit", "rCookMode", "rCookChoose", "rRecipeMode", "rRecipe", "rRecipeOpen", "rVariant", "rFav", "rEditIngredients", "rQuantities", "rPhotoEdit", "rPhotoCancel", "rRename", "rIngAdd", "rIngDelete", "rWeek", "rPropose", "rPrefs", "rGoogleMeals", "rLockAll", "rIng", "rKeep", "rSlot", "rReroll", "rChoose", "rPickImport", "rLock", "rState", "rSendShop", "rGoCourses", "rBought", "rQuickIng", "rServ", "rSide", "rRemove", "rRemoveChoose", "rRemovePart", "rPut", "rNum", "rLeft", "rLeftPut", "rNote", "rNotePut", "rHomeFav", "rHomeCook", "rMove", "rMoveMonth", "rMoveDay", "rMoveMeal", "rMoveGo", "rMoveDo", "rMoveCancel", "rMoveWeek", "rMoveCal", "rMoveWeekView", "rMovePick"].includes(act)) return;
+  if (!["rCarnetRetry", "rPortion", "rPortionCustom", "rRecipeTab", "rRecipeServ", "rRecipeFav", "rEditSteps", "rCorrect", "rVarEdit", "rVarDel", "rFryer", "rStepAdd", "rStepUp", "rStepDown", "rStepDelete", "rCook", "rCookNext", "rCookPrev", "rCookRecipe", "rCookBack", "rCookExit", "rCookMode", "rCookChoose", "rRecipeMode", "rRecipe", "rRecipeOpen", "rVariant", "rFav", "rEditIngredients", "rQuantities", "rPhotoEdit", "rPhotoCancel", "rRename", "rIngAdd", "rIngDelete", "rWeek", "rPropose", "rPrefs", "rGoogleMeals", "rLockAll", "rIng", "rKeep", "rSlot", "rReroll", "rChoose", "rPickImport", "rLock", "rState", "rSendShop", "rGoCourses", "rBought", "rQuickIng", "rServ", "rSide", "rRemove", "rRemoveChoose", "rRemovePart", "rPut", "rNum", "rLeft", "rLeftPut", "rNote", "rNotePut", "rHomeFav", "rHomeCook", "rMove", "rMoveMonth", "rMoveDay", "rMoveMeal", "rMoveGo", "rMoveDo", "rMoveCancel", "rMoveWeek", "rMoveCal", "rMoveWeekView", "rMovePick"].includes(act)) return;
   const cookAct = act === "rCook" || act === "rHomeCook" || act === "rCookNext" || act === "rCookPrev" || act === "rCookRecipe" || act === "rCookBack" || act === "rCookExit" || act === "rCookMode" || act === "rCookChoose";
   const photoAct = act === "rPhotoEdit" || act === "rPhotoCancel" || act === "rPhotoWebBtn" || act === "rPhotoWebSearch" || act === "rPhotoWebPick" || act === "rPhotoWebBack" || act === "rPhotoWebMode" || act === "rPhotoWebUrlOk";
   const localOk = cookAct || photoAct || act === "rSlot" || act === "rWeek" || act === "rCarnetRetry" || act === "rPropose" || act === "rPrefs" || act === "rGoogleMeals" || act === "rNote" || act === "rNotePut" || act === "rLeft" || act === "rLeftPut" || act === "rState" || act === "rSendShop" || act === "rGoCourses";
@@ -3069,6 +3096,7 @@ document.addEventListener("click", async e => {
     case "rRecipe": rRecipeSheet(v); break;
     case "rRecipeTab": rRecipeSheet(v,b.dataset.tab); break;
     case "rEditSteps": rEditStepsSheet(v); break;
+    case "rCorrect": mzOpenCorrection(v, b.dataset.tab || "ing"); break;
     case "rVarEdit": rVarSheet(v, b.dataset.m || ""); break;
     case "rVarDel": rVarDelete(v, b.dataset.m || ""); break;
     case "rFryer": rFryerSheet(); break;

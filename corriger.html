@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Corriger une recette</title>
+<style>
+  :root{--bg:#f4f6f1;--card:#fff;--ink:#1d2620;--mut:#5f6b62;--line:#d6ddd3;--acc:#3d6b4a;--bad:#a33b2a}
+  @media (prefers-color-scheme:dark){:root{--bg:#111814;--card:#1a231d;--ink:#eaf0ea;--mut:#9aa89d;--line:#2e3a31;--acc:#7fb58d;--bad:#ff9e8c}}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,-apple-system,sans-serif}
+  main#login{max-width:380px;margin:0 auto;padding:24px 16px}
+  h1{font-size:20px}
+  label{display:block;color:var(--mut);font-size:13px;margin:12px 0 4px}
+  #login input,#login button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:44px;width:100%;box-sizing:border-box}
+  #login button{cursor:pointer;margin-top:14px}
+  #login button.p{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+  #msg{color:var(--bad);min-height:1.4em}
+  .mut{color:var(--mut);font-size:13px}
+</style>
+</head><body>
+<main id="login">
+  <h1>Corriger une recette</h1>
+  <p class="mut">Connexion avec votre compte Carnet de menus. Rien n'est conservé sur cet appareil : la session se ferme avec cette fenêtre et après quelques minutes sans activité.</p>
+  <form id="form" autocomplete="off">
+    <label for="mail">Adresse e-mail</label><input id="mail" type="email" autocomplete="off" required>
+    <label for="pass">Mot de passe</label><input id="pass" type="password" autocomplete="off" required>
+    <button class="p" type="submit">Se connecter</button>
+  </form>
+  <button type="button" id="quit">Annuler</button>
+  <p id="msg" role="alert"></p>
+</main>
+<script src="maison/vendor/supabase.min.js"></script>
+<script src="carnet-corrections.js?v=20261208e9"></script>
+<script src="carnet-etapes.js?v=20261207e6"></script>
+<script src="carnet-editeur.js?v=20261208e9"></script>
+<script src="corriger.js?v=20261208e9"></script>
+</body></html>
