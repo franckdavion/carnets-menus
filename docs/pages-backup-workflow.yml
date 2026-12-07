@@ -1,0 +1,35 @@
+# Copier vers .github/workflows/pages-backup.yml après push (scope workflow requis).
+name: Pages backup (prod-reference)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages-backup-prod-reference
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.ref == 'refs/heads/prod-reference-20261207'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify production fingerprints
+        run: |
+          test -f carnet-etapes.js
+          test -f build.txt
+          rg -q cloudAliasId carnet-cloud.js
+          rg -q CarnetEtapes carnet-partage.js
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -142,7 +142,10 @@
       }
       if (cloud.enabled) walletSubscribe();
     } catch (error) {
-      walletStatus("Cartes familiales en attente : " + (error.message || "connexion indisponible"));
+      const msg = String(error && error.message || "");
+      if (/auth session missing/i.test(msg) || (typeof mode !== "undefined" && mode !== "cloud"))
+        walletStatus("Les cartes se partagent une fois le foyer connecté.");
+      else walletStatus("Cartes familiales en attente : " + (msg || "connexion indisponible"));
     } finally {
       walletAutoInFlight = false;
     }

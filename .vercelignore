@@ -3,6 +3,12 @@ maison/natif
 **/node_modules
 .cursor
 .DS_Store
+**/.env*
+maison/tests
+maison/diag-local.html
+maison/diag-local.js
+maison/supabase/prepared
+maison/supabase/migrations
 maison/test-repas
 maison/test-trajets
 maison/essai

@@ -14,7 +14,6 @@ const HOME = "https://carnets-menus.vercel.app/maison/";
 const CALLBACK = `${sbUrl}/functions/v1/smartthings/callback`;
 const ST_SCOPES = "r:devices:* x:devices:* r:locations:*";
 const ALLOWED = new Set([
-  "https://franckdavion.github.io",
   "http://192.168.0.146:8765",
   "http://127.0.0.1:8765",
   "http://localhost:8765",

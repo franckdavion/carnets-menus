@@ -2,9 +2,9 @@ const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15
 
 function cors(req) {
   const origin = req.headers.origin || "";
-  const ok = !origin || /github\.io$/.test(new URL(origin).hostname) || /vercel\.app$/.test(new URL(origin).hostname) || origin.includes("localhost");
+  const ok = !origin || /vercel\.app$/.test(new URL(origin).hostname) || origin.includes("localhost");
   return {
-    "Access-Control-Allow-Origin": ok ? (origin || "*") : "https://franckdavion.github.io",
+    "Access-Control-Allow-Origin": ok ? (origin || "*") : "https://carnets-menus.vercel.app",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey",
   };

@@ -1,10 +1,4 @@
 "use strict";
-// Protection temporaire : la Maisonnée GitHub Pages ancienne est neutralisée.
-// Les autres domaines (dont Vercel) conservent leur fonctionnement.
-if (location.hostname === "franckdavion.github.io") {
-  document.body.innerHTML = '<main style="padding:40px 20px;max-width:650px;margin:auto;font:18px/1.6 system-ui"><h1>Ancienne Maisonnée suspendue</h1><p>Pour protéger votre liste de courses, cette version GitHub n\u2019est plus utilisable. Ouvrez uniquement votre application Maisonnée sur Vercel.</p></main>';
-  throw new Error("Version GitHub Pages suspendue pour protéger les données Supabase.");
-}
 /* Maisonnée : tâches, agenda, repas et courses d'un foyer, partagés entre ses membres.
    Deux modes : « démo » (tout reste sur ce téléphone) et « foyer » (Supabase, mêmes comptes que le Carnet de menus). */
 
@@ -150,7 +144,15 @@ async function disablePush() {
 
 /* ---------- state ---------- */
 let mode = LS.get("mz_mode", null);          // "demo" | "cloud" | null
-let sb = null, user = null, rt = null;
+/** Mode lu par repas.js / courses.js (scripts séparés : le `let mode` ci-dessus n’est pas global). */
+function mzMode() { return mode; }
+/** Foyer cloud réellement actif (session + foyer), pas seulement mz_mode en cache. */
+function mzCloudActive() {
+  return mode === "cloud" && !!user && !!(typeof S !== "undefined" && S.hh);
+}
+window.mzMode = mzMode;
+window.mzCloudActive = mzCloudActive;
+let sb = null, user = null, rt = null, rtMsg = null;
 let sbLoading = null, mzAuthNeedsLogin = false, mzAuthResumeRunning = null, mzAuthHooked = false, mzEnterCloudRunning = null;
 let screen = "loading";                       // loading | welcome | auth | setup | app
 let authMode = "login", authErr = "", setupErr = "", joinPreview = null;
@@ -171,15 +173,294 @@ const initial = n => (String(n || "?").trim()[0] || "?");
 const av = (m, cls = "") => m ? `<span class="av ${cls}" style="--c:${esc(m.color)}" aria-hidden="true">${esc(initial(m.name))}</span>` : `<span class="av any ${cls}" aria-hidden="true">?</span>`;
 
 /* ---------- persistence ---------- */
+const MZ_SHOP_RESET_ID = "20261130-blank";
+let mzShopResetError = "";
+function mzCoursesResetDone() {
+  try { return localStorage.getItem("mz_shop_reset_id") === MZ_SHOP_RESET_ID && localStorage.getItem("mz_shop_reset_ok") === "1"; } catch (e) { return false; }
+}
+function mzNeutralizeShopCopies() {
+  ["cm_menu", "cm_menu_backup"].forEach(k => {
+    const raw = localStorage.getItem(k);
+    if (!raw) return;
+    const v = JSON.parse(raw);
+    const menu = v && v.menu && typeof v.menu === "object" ? v.menu : (v && typeof v === "object" && v.weeks ? v : null);
+    if (!menu) return;
+    menu.extras = [];
+    menu.trips = [];
+    menu.shopHold = true;
+    localStorage.setItem(k, JSON.stringify(v));
+  });
+}
+function mzShopGenerationHeld() {
+  try {
+    if (typeof CK !== "undefined" && CK && CK.ready && typeof cj === "function") {
+      const cloudHold = cj("!!(menu&&menu.shopHold)");
+      if (!cloudHold) {
+        try { localStorage.removeItem("mz_shop_hold"); } catch (e2) {}
+        return false;
+      }
+    }
+  } catch (e) {}
+  try { return localStorage.getItem("mz_shop_hold") === "1"; } catch (e) { return false; }
+}
+function mzApplyCoursesReset() {
+  if (mode === "demo" || (typeof repasDemoMode === "function" && repasDemoMode())) {
+    mzShopResetError = "";
+    return false;
+  }
+  if (mzCoursesResetDone()) { mzShopResetError = ""; return false; }
+  if (typeof cmForgetShopLocal !== "function") {
+    mzShopResetError = "Le nettoyage des courses de cet appareil n'a pas pu démarrer.";
+    return false;
+  }
+  try {
+    cmForgetShopLocal();
+    mzShopCached = [];
+    mzShopHydrated = false;
+    mzShopSnapAt = 0;
+    if (typeof S !== "undefined" && S) {
+      S.shop = [];
+      S._shopServer = [];
+      if (S.carnetPlan) S.carnetPlan.trips = [];
+    }
+    localStorage.setItem("mz_shop_hold", "1");
+    mzNeutralizeShopCopies();
+    const cache = LS.get("mz_cache", null);
+    if (cache && typeof cache === "object") { cache.shop = []; LS.set("mz_cache", cache); }
+    const rawCore = localStorage.getItem("mz_core");
+    if (rawCore) {
+      const core = JSON.parse(rawCore);
+      if (core && typeof core === "object") { core.shop = []; localStorage.setItem("mz_core", JSON.stringify(core)); }
+    }
+    localStorage.setItem("mz_shop_reset_id", MZ_SHOP_RESET_ID);
+    localStorage.setItem("mz_shop_reset_ok", "1");
+    mzShopResetError = "";
+    if (typeof mzTransmitShopPendingAfterReset === "function") {
+      void mzTransmitShopPendingAfterReset();
+    }
+    return true;
+  } catch (e) {
+    mzShopResetError = "Le nettoyage des courses de cet appareil a échoué. Les repas restent en place. Réessaie.";
+    return false;
+  }
+}
+async function mzTransmitShopPendingAfterReset() {
+  if (mode === "demo" || (typeof repasDemoMode === "function" && repasDemoMode())) return { skipped: true };
+  if (!navigator.onLine) return { skipped: true, offline: true };
+  if (typeof cmShopTransmitReady !== "function" || !cmShopTransmitReady()) return { skipped: true };
+  if (typeof cmHasShopPending !== "function" || !cmHasShopPending()) return { empty: true };
+  if (typeof cmCommitShop !== "function") return { ok: false, message: "Registre indisponible" };
+  if (!sb && typeof loadSb === "function") {
+    try { await loadSb(); } catch (_) {}
+  }
+  const hid = typeof S !== "undefined" && S.hh && S.hh.id;
+  if (!sb || !hid) return { skipped: true, message: "Foyer non chargé" };
+  if (typeof mzResumeShopGeneration === "function") {
+    try { mzResumeShopGeneration(); } catch (_) {}
+  }
+  const res = await cmCommitShop(sb, hid);
+  if (res && res.ok && res.rows && typeof cmReconcilePendingShopWithServer === "function") {
+    cmReconcilePendingShopWithServer(res.rows);
+  }
+  if (res && res.ok && typeof mzApplyShopCommit === "function") mzApplyShopCommit(res);
+  if (res && res.ok && typeof cmHasShopPending === "function" && !cmHasShopPending()) {
+    mzShopResetError = "";
+    return res;
+  }
+  if (res && res.ok === false && typeof cmHasShopPending === "function" && cmHasShopPending()) {
+    mzShopResetError = (res && res.message) || "Des articles en attente n'ont pas pu être envoyés. Réessayez.";
+    return res;
+  }
+  if (typeof cmHasShopPending === "function" && cmHasShopPending()) {
+    return res && res.ok === false ? res : { ok: false, message: mzShopResetError || "Articles en attente non envoyés.", retry: true };
+  }
+  if (screen === "app" && view === "courses" && typeof render === "function") render();
+  return res;
+}
+function mzResumeShopGeneration() {
+  try { localStorage.removeItem("mz_shop_hold"); } catch (e) {}
+  try {
+    if (typeof cev === "function") cev("menu.shopHold=false;if(typeof saveMenu==='function')saveMenu();");
+  } catch (e) {}
+}
+let mzShopHydrated = false;
+let mzTasksHydrated = false;
+let mzShopCached = [];
+let mzShopApplySeq = 0;
+let mzLoadCloudSeq = 0;
+/** Vues à reconstruire quand une table Realtime change (les autres : données S + badges seulement). */
+const MZ_RT_VIEWS = {
+  shop: ["courses", "home"],
+  meals: ["repas", "home"],
+  tasks: ["tasks", "home"],
+  log: ["tasks", "home"],
+  events: ["agenda", "home"],
+  members: ["foyer", "home", "explore"],
+  locs: ["carte", "home"],
+  msgs: ["messages", "home"],
+  hh: ["home", "foyer", "domotique", "courses", "repas", "tasks", "agenda", "explore", "carte", "messages"],
+  load: ["home", "courses", "repas", "tasks", "agenda", "foyer", "domotique", "carte", "messages", "explore", "galerie", "docs", "budget", "edt", "anniv"]
+};
+let mzCarnetRemoteCoalesce = false;
+let mzCarnetRemotePendingRender = false;
+function mzRtBump(tableKey) {
+  if (screen !== "app") return;
+  if (tableKey === "shop" && view === "courses" && typeof window.cxApplyRemoteShopPaint === "function") {
+    try {
+      if (window.cxApplyRemoteShopPaint()) {
+        if (typeof updateBadge === "function") try { updateBadge(); } catch (_) {}
+        try { renderBellOnly(); } catch (_) {}
+        if (typeof window.mzShopPerf === "object") {
+          window.mzShopPerf.rtShopPaint = (window.mzShopPerf.rtShopPaint || 0) + 1;
+          window.mzShopPerf.lastRtShopAt = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        }
+        return;
+      }
+    } catch (_) {}
+  }
+  if (tableKey === "shop" && mzShopBurstPainting()) {
+    if (typeof updateBadge === "function") try { updateBadge(); } catch (_) {}
+    try { renderBellOnly(); } catch (_) {}
+    return;
+  }
+  const views = MZ_RT_VIEWS[tableKey];
+  if (views && !views.includes(view)) {
+    if (typeof updateBadge === "function") try { updateBadge(); } catch (_) {}
+    try { renderBellOnly(); } catch (_) {}
+    return;
+  }
+  if (mzCarnetRemoteCoalesce) { mzCarnetRemotePendingRender = true; return; }
+  softRender();
+}
+window.mzRtBump = mzRtBump;
+let mzShopSeenRev = null;
+let mzShopSnapAt = 0;
+mzApplyCoursesReset();
+function mzShopRowsStamp(rows) {
+  let m = 0;
+  for (const r of rows || []) {
+    const t = Date.parse((r && (r.updated_at || r.added_at)) || "") || 0;
+    if (t > m) m = t;
+  }
+  return m;
+}
+const mzShopDoneTouch = new Map();
+const mzShopHaveTouch = new Map();
+function mzMarkShopDone(id) {
+  if (id != null) mzShopDoneTouch.set(String(id), Date.now());
+}
+function mzShopDoneLocalGuard(id) {
+  if (id == null) return false;
+  const t = mzShopDoneTouch.get(String(id)) || 0;
+  return !!(t && Date.now() - t < 45000);
+}
+if (typeof window !== "undefined") window.mzShopDoneLocalGuard = mzShopDoneLocalGuard;
+function mzShopDoneOnlyPatch(p) {
+  if (!p || typeof p !== "object") return false;
+  const ks = Object.keys(p);
+  return ks.length === 1 && ks[0] === "done";
+}
+function mzSkipShopPatchRender(p) {
+  return mzShopDoneOnlyPatch(p) && screen === "app" && view === "courses";
+}
+function mzShopBurstPainting() {
+  if (screen !== "app" || view !== "courses") return false;
+  const now = Date.now();
+  for (const t of mzShopDoneTouch.values()) if (now - t < 5000) return true;
+  for (const t of mzShopHaveTouch.values()) if (now - t < 5000) return true;
+  return false;
+}
+function mzMarkShopHaveUntil(id) {
+  if (id != null) mzShopHaveTouch.set(String(id), Date.now());
+}
+function mzShopHaveUntilCanon(v) {
+  if (v == null || v === "") return null;
+  const s = String(v).trim();
+  return s || null;
+}
+/** Fin de journée UTC pour une date menu YYYY-MM-DD (aligné usage « J'ai déjà »). */
+function mzShopHaveUntilIsoFromMenuDate(ymd) {
+  if (!ymd) return null;
+  const d = String(ymd).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return null;
+  return d + "T23:59:59.000Z";
+}
+function mzShopHaveActive(row) {
+  if (!row) return false;
+  const u = mzShopHaveUntilCanon(row.have_until);
+  if (!u) return false;
+  const t = Date.parse(u);
+  return !Number.isNaN(t) && t >= Date.now();
+}
+function mzShopKeepNewerFields(prev, incoming) {
+  const byId = new Map();
+  for (const r of prev || []) if (r && r.id) byId.set(r.id, r);
+  return (incoming || []).map(row => {
+    if (!row || !row.id) return row;
+    const old = byId.get(row.id);
+    if (!old) return row;
+    const a = Date.parse(old.updated_at || old.added_at || "") || 0;
+    const b = Date.parse(row.updated_at || row.added_at || "") || 0;
+    const touched = mzShopDoneTouch.get(String(row.id)) || 0;
+    const haveTouched = mzShopHaveTouch.get(String(row.id)) || 0;
+    const recent = (t) => t && Date.now() - t < 45000;
+    if (recent(touched) && !!old.done !== !!row.done) {
+      return Object.assign({}, row, { done: !!old.done });
+    }
+    if (recent(haveTouched) && mzShopHaveUntilCanon(old.have_until) !== mzShopHaveUntilCanon(row.have_until)) {
+      return Object.assign({}, row, { have_until: old.have_until == null ? null : old.have_until });
+    }
+    if (a && b && a > b) return old;
+    if (a && b && a === b && !!old.done !== !!row.done && recent(touched)) {
+      return Object.assign({}, row, { done: !!old.done });
+    }
+    return row;
+  });
+}
+function mzShopRtMergeRow(base, row) {
+  if (!row || !row.id) return base;
+  const list = Array.isArray(base) ? base.slice() : [];
+  const i = list.findIndex(x => x && x.id === row.id);
+  const key = typeof cmShopKey === "function" ? cmShopKey(row) : "";
+  const open = key && typeof cmShopOpen === "function" && cmShopOpen(key);
+  if (i < 0) { list.push(row); return list; }
+  if (open || (typeof cmHasShopPending === "function" && cmHasShopPending())) {
+    list[i] = mzShopKeepNewerFields([list[i]], [row])[0];
+  } else {
+    list[i] = row;
+  }
+  return list;
+}
+function mzShopRowsForPaint(server, cached, online, hydrated, overlay, hasPending) {
+  overlay = overlay || (typeof cmOverlayShopRows === "function" ? cmOverlayShopRows : function (x) { return (x || []).slice(); });
+  if (hydrated && Array.isArray(server)) return overlay(server);
+  return overlay(cached || []);
+}
+function mzApplyShopPaint() {
+  S.shop = mzShopRowsForPaint(S._shopServer, mzShopCached, navigator.onLine, mzShopHydrated);
+  return S.shop;
+}
+function mzAdoptCachedShop(cache) {
+  mzShopHydrated = false;
+  const held = mzShopGenerationHeld();
+  mzShopCached = held ? [] : (Array.isArray(cache && cache.shop) ? cache.shop.slice() : []);
+  S._shopServer = undefined;
+  mzApplyShopPaint();
+}
 function mzCoreSnapshot() {
   return {
     hh: S.hh, me: S.me, members: S.members || [], shelly: S.shelly || [],
-    vShelly: !!S.vShelly, shop: S.shop || [], tasks: S.tasks || [],
-    events: S.events || [], meals: S.meals || [], at: Date.now()
+    vShelly: !!S.vShelly,
+    shop: mzShopHydrated || (Array.isArray(S.shop) && S.shop.length) ? (S.shop || []) : mzShopCached,
+    tasks: S.tasks || [],
+    events: S.events || [], meals: S.meals || [], msgReadAt: S.msgReadAt || 0, at: Date.now()
   };
 }
 function mzReadLocalFoyer() {
-  return LS.get("mz_cache", null) || LS.get("mz_core", null);
+  const cache = LS.get("mz_cache", null);
+  const core = LS.get("mz_core", null);
+  if (cache && core && core.msgReadAt && !cache.msgReadAt) cache.msgReadAt = core.msgReadAt;
+  return cache || core;
 }
 function saveLocal() {
   if (mode === "demo") { LS.set("mz_demo", S); return; }
@@ -194,7 +475,7 @@ function saveLocal() {
       ...core, log: (S.log || []).slice(-80), msgs: (S.msgs || []).slice(-40),
       locs: S.locs || [], bdays: S.bdays || [], exp: S.exp || [], docs: [],
       sched: S.sched || [], photos: [], recipes: null, carnetPlan: S.carnetPlan || null,
-      v2: S.v2, v3: S.v3, v4: S.v4, favs: S.favs || null
+      v2: S.v2, v3: S.v3, v4: S.v4, favs: S.favs || null, msgReadAt: S.msgReadAt || core.msgReadAt || 0
     };
     localStorage.setItem("mz_cache", JSON.stringify(slim));
   } catch (e) {
@@ -202,21 +483,490 @@ function saveLocal() {
   }
 }
 
+function mzShopLine(row, removed) {
+  const source = row && row.source || "x";
+  const line = {
+    name: (row && row.name) || "", qty: (row && row.qty) || "", unit: (row && row.unit) || "",
+    done: !!(row && row.done), aisle: (row && row.aisle) || "", source, removed: !!removed
+  };
+  if (row && Object.prototype.hasOwnProperty.call(row, "have_until")) {
+    line.have_until = row.have_until == null ? null : mzShopHaveUntilCanon(row.have_until);
+  }
+  if (row && row.id) line.id = row.id;
+  return line;
+}
+let mzShopCommitTimer = null, mzShopCommitInflight = null;
+const mzShopRowGen = new Map();
+const mzShopDeferPending = new Map();
+function mzShopDeferTrack(rowId, beforeRow, afterRow) {
+  if (!rowId || !beforeRow) return;
+  const gen = (mzShopRowGen.get(rowId) || 0) + 1;
+  mzShopRowGen.set(rowId, gen);
+  mzShopDeferPending.set(rowId, {
+    gen,
+    beforeDone: !!beforeRow.done,
+    source: String((afterRow && afterRow.source) || beforeRow.source || "")
+  });
+}
+function mzShopDeferClearAll() {
+  mzShopDeferPending.clear();
+  mzShopRowGen.clear();
+}
+function mzShopDeferPlanRollbacks(res) {
+  const failed = !res || res.ok === false;
+  if (!failed) return { mode: "ok", rollbacks: [] };
+  if (res && Array.isArray(res.rows) && res.rows.length) return { mode: "server", rows: res.rows, shopRev: res.shopRev };
+  const rollbacks = [];
+  for (const [id, p] of mzShopDeferPending) {
+    if (mzShopRowGen.get(id) !== p.gen) continue;
+    rollbacks.push({ id, done: p.beforeDone, source: p.source });
+    mzShopDeferPending.delete(id);
+  }
+  return { mode: "local", rollbacks };
+}
+function mzShopApplyDeferredRollback(plan, res) {
+  if (!plan || plan.mode === "ok") {
+    if (plan && plan.mode === "ok") mzShopDeferClearAll();
+    return false;
+  }
+  if (plan.mode === "server" && typeof mzServerShopRows === "function") {
+    mzServerShopRows(plan.rows, plan.shopRev);
+    mzShopDeferClearAll();
+    if (typeof window.mzCoursesShopFlushRollback === "function") {
+      try {
+        window.mzCoursesShopFlushRollback((S.shop || []).map(r => ({
+          id: r.id, done: !!r.done, source: r.source || ""
+        })), { fromServer: true });
+      } catch (_) {}
+    }
+    saveLocal();
+    if (typeof softRender === "function") softRender();
+    else render();
+    mzShopRefuse(res || { message: "Liste synchronisée depuis le serveur." });
+    return true;
+  }
+  if (plan.mode === "local" && plan.rollbacks && plan.rollbacks.length) {
+    for (const rb of plan.rollbacks) {
+      const r = (S.shop || []).find(x => x && x.id === rb.id);
+      if (r) r.done = !!rb.done;
+    }
+    saveLocal();
+    if (typeof window.mzCoursesShopFlushRollback === "function") {
+      try { window.mzCoursesShopFlushRollback(plan.rollbacks, { fromServer: false }); } catch (_) {}
+    }
+    if (typeof softRender === "function") softRender();
+    else render();
+    mzShopRefuse(res);
+    return true;
+  }
+  return false;
+}
+async function mzFlushShopCommit() {
+  if (mode === "demo" || !sb || !(S.hh && S.hh.id) || typeof cmCommitShop !== "function") {
+    return { ok: true, empty: true, applied: false };
+  }
+  if (mzShopCommitInflight) return mzShopCommitInflight;
+  mzShopCommitInflight = (async () => {
+    try {
+      const res = await cmCommitShop(sb, S.hh.id);
+      if (res && res.ok && res.rows && typeof cmReconcilePendingShopWithServer === "function") {
+        cmReconcilePendingShopWithServer(res.rows);
+      }
+      const plan = mzShopDeferPlanRollbacks(res);
+      const rolled = mzShopApplyDeferredRollback(plan, res);
+      if (!rolled && typeof mzApplyShopCommit === "function") mzApplyShopCommit(res);
+      if (res && res.ok && res.applied !== false && !res.empty) mzShopDeferClearAll();
+      return res;
+    } finally { mzShopCommitInflight = null; }
+  })();
+  return mzShopCommitInflight;
+}
+function mzScheduleShopCommit(delayMs) {
+  clearTimeout(mzShopCommitTimer);
+  mzShopCommitTimer = setTimeout(() => { void mzFlushShopCommit(); }, delayMs == null ? 450 : delayMs);
+}
+function mzShopCarnetIngredientKey(k) {
+  const s = String(k || "");
+  return s.startsWith("carnet:") ? s : "carnet:" + s;
+}
+function mzShopFindRowByKey(key) {
+  const list = Array.isArray(S._shopServer) ? S._shopServer : (Array.isArray(S.shop) ? S.shop : []);
+  return list.find(r => r && typeof cmShopKey === "function" && cmShopKey(r) === key) || null;
+}
+function mzShopOverlayRows() {
+  const raw = Array.isArray(S._shopServer) ? S._shopServer : (Array.isArray(S.shop) ? S.shop : []);
+  return typeof cmOverlayShopRows === "function" ? cmOverlayShopRows(raw) : raw.slice();
+}
+function mzShopRowForCarnetIngKey(ingKey) {
+  const key = mzShopCarnetIngredientKey(ingKey);
+  return mzShopOverlayRows().find(r => r && typeof cmShopKey === "function" && cmShopKey(r) === key) || null;
+}
+/** true/false si ligne cloud connue ; null → pas de ligne (fallback menu.have côté Carnet). */
+function mzShopHaveForCarnetKey(ingKey) {
+  const row = mzShopRowForCarnetIngKey(ingKey);
+  if (!row) return null;
+  return mzShopHaveActive(row);
+}
+window.mzShopHaveUntilIsoFromMenuDate = mzShopHaveUntilIsoFromMenuDate;
+/**
+ * RPC « J'ai déjà » : shopping_items.have_until = source de vérité.
+ * menu.have n'est pas écrit ici (miroir compat optionnel côté courses.js si CK prête).
+ */
+async function mzShopSetHaveUntil(carnetKey, menuHaveYmd) {
+  if (mode === "demo" || (typeof repasDemoMode === "function" && repasDemoMode())) {
+    return { ok: true, demo: true };
+  }
+  const key = mzShopCarnetIngredientKey(carnetKey);
+  let row = mzShopFindRowByKey(key);
+  if (!row) return { ok: false, reason: "no_row", key };
+  const iso = menuHaveYmd ? mzShopHaveUntilIsoFromMenuDate(menuHaveYmd) : null;
+  const next = Object.assign({}, row, { have_until: iso });
+  if (row.id) mzMarkShopHaveUntil(row.id);
+  const res = await mzCommitShopChange(row, next, ["have_until"]);
+  if (res && res.ok && typeof mzApplyShopCommit === "function") mzApplyShopCommit(res);
+  /* Intent ledger accepté même si flush réseau différé → pending/queued. */
+  if (res && res.ok === false && res.retry) {
+    return Object.assign({}, res, { pending: true });
+  }
+  return res;
+}
+window.mzShopSetHaveUntil = mzShopSetHaveUntil;
+window.mzShopHaveActive = mzShopHaveActive;
+window.mzShopHaveForCarnetKey = mzShopHaveForCarnetKey;
+async function mzCommitShopChange(before, after, fields, opts) {
+  if (mode === "demo" || (typeof repasDemoMode === "function" && repasDemoMode())) {
+    return { ok: true, applied: true, demo: true, empty: false };
+  }
+  if (typeof cmNoteShop !== "function" || typeof cmCommitShop !== "function") {
+    return { ok: false, code: "PGRST202", message: "Registre de synchronisation indisponible", retry: false };
+  }
+  const key = cmShopKey(after || before);
+  const flds = fields && fields.length ? fields : [];
+  const rowId = (after && after.id) || (before && before.id);
+  if (flds.indexOf("have_until") >= 0 && rowId) mzMarkShopHaveUntil(rowId);
+  if (flds.indexOf("done") >= 0 && rowId) mzMarkShopDone(rowId);
+  const noted = cmNoteShop(key, before ? mzShopLine(before, false) : null, after ? mzShopLine(after, false) : mzShopLine(before, true), fields);
+  if (noted && typeof mzRefreshShopOverlay === "function") {
+    mzRefreshShopOverlay();
+    mzShopCached = (S.shop || []).slice();
+    if (typeof mzRtBump === "function") mzRtBump("shop");
+  }
+  if (noted !== true && !before && after && !after.removed) {
+    return { ok: false, empty: true, message: "L'article n'a pas été enregistré.", retry: false };
+  }
+  if (opts && opts.immediate) {
+    const res = await mzFlushShopCommit();
+    if (res && res.pending && res.offline && noted === true) return Object.assign({}, res, { ok: true });
+    if (res && res.empty && !res.applied && !before && after && !after.removed) {
+      return Object.assign({}, res, { ok: false, message: "L'article n'a pas été enregistré." });
+    }
+    if (noted !== true && (!res || res.empty)) {
+      return { ok: false, empty: true, message: "L'article n'a pas été enregistré.", retry: false };
+    }
+    return res;
+  }
+  mzScheduleShopCommit();
+  return { ok: true, applied: false, empty: false, pending: true, deferred: true };
+}
+function mzShopRefuse(res) {
+  if (res && res.retry) return;
+  toast((res && res.message) || "Synchronisation des courses refusée");
+}
+const MZ_FINISH_TOKEN_LS = "cx_finish_server_token";
+async function mzShopFinishBegin(menuSnap) {
+  if (mode === "demo") return { ok: true, skipped: true, reason: "demo" };
+  if (!sb || !(typeof S !== "undefined" && S.hh && S.hh.id)) {
+    return { ok: false, reason: "no_cloud" };
+  }
+  try {
+    const { data, error } = await sb.rpc("shopping_finish_begin", {
+      p_household: S.hh.id,
+      p_menu: menuSnap && typeof menuSnap === "object" ? menuSnap : {}
+    });
+    if (error || !data || !data.ok) {
+      return {
+        ok: false,
+        error: (error && error.message) || (data && data.error) || "begin_failed"
+      };
+    }
+    mzShopFinishStoreLocalToken(data);
+    return data;
+  } catch (e) {
+    return { ok: false, error: (e && e.message) || "begin_failed" };
+  }
+}
+function mzShopFinishReadLocalToken() {
+  try {
+    const raw = localStorage.getItem(MZ_FINISH_TOKEN_LS);
+    if (!raw) return null;
+    const o = JSON.parse(raw);
+    if (!o || !o.token || !o.hh || !S.hh || String(o.hh) !== String(S.hh.id)) return null;
+    const exp = o.expires_at ? Date.parse(o.expires_at) : 0;
+    if (exp && !Number.isNaN(exp) && exp < Date.now()) {
+      try { localStorage.removeItem(MZ_FINISH_TOKEN_LS); } catch (e) {}
+      return null;
+    }
+    return o;
+  } catch (e) { return null; }
+}
+function mzShopFinishStoreLocalToken(data) {
+  if (!data || !data.finish_token || !S.hh) return;
+  try {
+    localStorage.setItem(MZ_FINISH_TOKEN_LS, JSON.stringify({
+      token: data.finish_token,
+      hh: S.hh.id,
+      at: Date.now(),
+      expires_at: data.expires_at,
+      created_at: data.created_at || null
+    }));
+  } catch (e) {}
+}
+async function mzShopFinishResolveToken(opts) {
+  const o = opts || {};
+  if (o.token) return { ok: true, token: o.token, source: "forced" };
+  if (mode === "demo" || !sb || !S.hh) return { ok: false, reason: "no_cloud" };
+  let active = null;
+  let netErr = null;
+  try {
+    const { data, error } = await sb.rpc("shopping_finish_active", { p_household: S.hh.id });
+    if (error) netErr = error.message || "active_failed";
+    else if (data) active = data;
+  } catch (e) {
+    netErr = (e && e.message) || "active_failed";
+  }
+  if (active && active.empty) active = null;
+  const local = mzShopFinishReadLocalToken();
+  if (active && active.finish_token) {
+    if (local && local.token && local.token !== active.finish_token && !o.useLocalToken) {
+      return {
+        ok: false,
+        reason: "ambiguous_token",
+        needsConfirm: true,
+        activeToken: active.finish_token,
+        localToken: local.token,
+        activeCreatedAt: active.created_at,
+        localAt: local.at
+      };
+    }
+    mzShopFinishStoreLocalToken(active);
+    return {
+      ok: true,
+      token: active.finish_token,
+      source: "active",
+      activeCreatedAt: active.created_at,
+      expires_at: active.expires_at
+    };
+  }
+  if (local && local.token) {
+    return { ok: true, token: local.token, source: "local", localAt: local.at, expires_at: local.expires_at };
+  }
+  if (netErr) return { ok: false, reason: "network", error: netErr };
+  return { ok: false, reason: "no_token" };
+}
+async function mzShopFinishUndo(tokenOrOpts) {
+  if (mode === "demo" || !sb || !S.hh) return { ok: false, reason: "demo" };
+  const opts = typeof tokenOrOpts === "object" && tokenOrOpts ? tokenOrOpts : {};
+  let tok = typeof tokenOrOpts === "string" ? tokenOrOpts : opts.token;
+  let resolved = null;
+  if (!tok) {
+    resolved = await mzShopFinishResolveToken(opts);
+    if (resolved.needsConfirm) return Object.assign({ ok: false }, resolved);
+    if (!resolved.ok || !resolved.token) return Object.assign({ ok: false }, resolved);
+    tok = resolved.token;
+  }
+  try {
+    const { data, error } = await sb.rpc("shopping_finish_undo", {
+      p_household: S.hh.id,
+      p_finish_token: tok
+    });
+    if (error || !data) return { ok: false, error: (error && error.message) || "undo_failed", token: tok, resolve: resolved };
+    if (data.ok && data.rows && typeof cmAdoptShopSnapshot === "function") {
+      const rev = data.shop_rev != null ? data.shop_rev : S.hh.shopping_rev;
+      cmAdoptShopSnapshot(rev, data.rows);
+      if (typeof mzApplyShopCommit === "function") {
+        mzApplyShopCommit({ ok: true, rows: data.rows, shopRev: rev });
+      }
+    }
+    if (data.ok && !data.idempotent) {
+      try { localStorage.removeItem(MZ_FINISH_TOKEN_LS); } catch (e) {}
+    }
+    return Object.assign({ token: tok, resolve: resolved }, data);
+  } catch (e) {
+    return { ok: false, error: (e && e.message) || "undo_failed", token: tok, resolve: resolved };
+  }
+}
+function mzShopRowsFromCommit(rows) {
+  if (rows == null) return null;
+  const mapRow = (r) => {
+    if (!r || typeof r !== "object") return r;
+    const o = Object.assign({}, r);
+    if (o.have_until != null) o.have_until = mzShopHaveUntilCanon(o.have_until);
+    return o;
+  };
+  if (Array.isArray(rows)) return rows.map(mapRow);
+  return Object.keys(rows).map(k => mapRow(rows[k])).filter(Boolean);
+}
+function mzShopRowsMap(rows) {
+  if (rows == null) return null;
+  if (!Array.isArray(rows) && typeof rows === "object") return rows;
+  const map = {};
+  for (const r of rows || []) {
+    if (!r) continue;
+    const k = typeof cmShopKey === "function" ? cmShopKey(r) : "";
+    if (k) map[k] = r;
+  }
+  return map;
+}
+function mzShopRowOnServer(res, key) {
+  if (!res || !res.ok || !key) return null;
+  const map = mzShopRowsMap(res.rows);
+  if (!map) return null;
+  const row = map[key];
+  if (!row || row.removed) return null;
+  return row;
+}
+function mzShopInsertFailed(res, key) {
+  if (!key) return true;
+  if (!res || !res.ok) return true;
+  if (res.blocked || res.code === "shop_reset" || res.code === "shop_held") return true;
+  if (res.empty && !res.applied) return true;
+  if (Array.isArray(res.conflicts) && res.conflicts.some(c => c && c.key === key)) return true;
+  if (mzShopRowOnServer(res, key)) return false;
+  if (res.stale || (res.idempotent && res.applied === false)) return true;
+  return true;
+}
+function mzApplyShopCommit(res) {
+  const list = res && res.ok ? mzShopRowsFromCommit(res.rows) : null;
+  if (list) return mzServerShopRows(list, res.shopRev);
+  if (typeof cmShopServerList === "function") {
+    const held = cmShopServerList();
+    if (held && mzShopHydrated) {
+      S.shop = typeof cmOverlayShopRows === "function" ? cmOverlayShopRows(S._shopServer || held) : (S._shopServer || held).slice();
+      mzShopCached = S.shop.slice();
+      return S.shop;
+    }
+  }
+  return mzRefreshShopOverlay();
+}
+/** Reprise des intentions shop (dont have_until) après coupure réseau. */
+async function mzFlushShopPending() {
+  if (typeof mzFlushShopCommit === "function") {
+    const res = await mzFlushShopCommit();
+    return res || { ok: true, applied: false };
+  }
+  return { ok: true, applied: false, skipped: true, replay: false };
+}
+function mzFilterDeniedShopRows(rows) {
+  const list = Array.isArray(rows) ? rows.slice() : [];
+  if (typeof cmShopTombstoned !== "function" || typeof cmShopKey !== "function") return list;
+  return list.filter(r => {
+    if (!r) return false;
+    const k = cmShopKey(r);
+    return !k || !cmShopTombstoned(k);
+  });
+}
+function mzServerShopRows(rows, rev) {
+  const incoming0 = mzFilterDeniedShopRows(rows);
+  const r = rev != null ? rev : (S.hh && S.hh.shopping_rev);
+  const n = Number(r);
+  const finite = Number.isFinite(n);
+  if (!finite && mzShopHydrated) return mzRefreshShopOverlay();
+  const stamp = mzShopRowsStamp(incoming0);
+  const revNewer = finite && mzShopSeenRev != null && n >= mzShopSeenRev;
+  const revStale = finite && mzShopSeenRev != null && n < mzShopSeenRev;
+  if (revStale) return mzRefreshShopOverlay();
+  if (mzShopHydrated && !revNewer && stamp && mzShopSnapAt && stamp < mzShopSnapAt) return mzRefreshShopOverlay();
+  const incoming = mzShopHydrated ? mzShopKeepNewerFields(S._shopServer, incoming0) : incoming0;
+  if (typeof cmAdoptShopSnapshot === "function" && cmAdoptShopSnapshot(r, incoming) === false) {
+    return mzRefreshShopOverlay();
+  }
+  if (finite) mzShopSeenRev = mzShopSeenRev == null ? n : Math.max(mzShopSeenRev, n);
+  if (stamp) mzShopSnapAt = Math.max(mzShopSnapAt, stamp);
+  mzShopApplySeq++;
+  mzShopHydrated = true;
+  S._shopServer = incoming;
+  S.shop = typeof cmOverlayShopRows === "function" ? cmOverlayShopRows(S._shopServer) : S._shopServer.slice();
+  mzShopCached = S.shop.slice();
+  if (screen === "app" && view === "home" && typeof window.maisonneeHomePaint === "function") {
+    try { window.maisonneeHomePaint(); } catch (_) {}
+  }
+  return S.shop;
+}
+function mzRefreshShopOverlay() {
+  const base = Array.isArray(S._shopServer) ? S._shopServer : (S.shop || []);
+  S.shop = typeof cmOverlayShopRows === "function" ? cmOverlayShopRows(base) : base.slice();
+  mzShopCached = S.shop.slice();
+  return S.shop;
+}
+const mzOwnShopNames = new Map();
+function mzShopNameKey(s) {
+  return String(s || "").trim().toLocaleLowerCase("fr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’]/g, "'");
+}
+function mzMarkOwnShopName(name) {
+  const k = mzShopNameKey(name);
+  if (!k) return;
+  mzOwnShopNames.set(k, Date.now());
+}
+function mzIsOwnShopName(name) {
+  const k = mzShopNameKey(name);
+  const at = mzOwnShopNames.get(k) || 0;
+  return !!k && Date.now() - at < 20000;
+}
 async function add(key, row) {
+  if (typeof mzCloudFirst !== "undefined" && mzCloudFirst && !mzCloudFirst.canWriteMetier()) {
+    mzCloudFirst.refuse();
+    return null;
+  }
   row = { id: uuid(), household_id: S.hh.id, ...row };
   if (key === "events") mzMarkOwnWrite(row.id);
-  S[key].push(row); saveLocal(); render();
+  if (key === "shop") mzMarkOwnShopName(row.name);
+  if (!(mode === "cloud" && key === "shop")) {
+    S[key].push(row); saveLocal(); render();
+  }
+  if (mode === "cloud" && key === "shop") {
+    if (!row.source) row.source = "x";
+    const shopKey = typeof cmShopKey === "function" ? cmShopKey(row) : "";
+    let res = await mzCommitShopChange(null, row, ["name", "qty", "unit", "done", "aisle", "source"]);
+    if (res && res.ok && mzShopInsertFailed(res, shopKey)) {
+      res = Object.assign({}, res, {
+        ok: false,
+        code: res.code || "not_persisted",
+        message: res.message || "L'article n'a pas été enregistré sur le serveur."
+      });
+    }
+    mzApplyShopCommit(res);
+    saveLocal(); render();
+    if (!res || res.ok === false || (res.empty && !res.applied)) {
+      mzShopRefuse(res);
+      row.ok = false;
+      row.message = (res && res.message) || row.message;
+      return row;
+    }
+    row.ok = true;
+    return row;
+  }
   if (mode === "cloud") {
     const { error } = await sb.from(TABLES[key]).insert(row);
     if (error) { S[key] = S[key].filter(x => x.id !== row.id); saveLocal(); render(); fail(error); return null; }
   }
+  row.ok = true;
   return row;
 }
 async function upsert(key, row) {
+  if (typeof mzCloudFirst !== "undefined" && mzCloudFirst && !mzCloudFirst.canWriteMetier()) {
+    mzCloudFirst.refuse();
+    return false;
+  }
   row = { household_id: S.hh.id, ...row };
   const i = S[key].findIndex(x => x.id === row.id), before = i >= 0 ? S[key][i] : null;
   if (i >= 0) S[key][i] = { ...before, ...row }; else S[key].push(row);
   saveLocal(); softRender();
+  if (mode === "cloud" && key === "shop") {
+    const res = await mzCommitShopChange(before, S[key].find(x => x.id === row.id) || row, ["name", "qty", "unit", "done", "aisle", "source"]);
+    mzApplyShopCommit(res);
+    if (!res || !res.ok) mzShopRefuse(res);
+    return !!(res && res.ok);
+  }
   if (mode === "cloud") {
     const { error } = await sb.from(TABLES[key]).upsert(row);
     if (error) { if (before) S[key][i] = before; else S[key] = S[key].filter(x => x.id !== row.id); saveLocal(); softRender(); fail(error); return false; }
@@ -224,19 +974,71 @@ async function upsert(key, row) {
   return true;
 }
 async function patch(key, id, p) {
+  if (typeof mzCloudFirst !== "undefined" && mzCloudFirst && !mzCloudFirst.canWriteMetier()) {
+    mzCloudFirst.refuse();
+    return false;
+  }
   if (key === "events") mzMarkOwnWrite(id);
   const r = S[key].find(x => x.id === id); if (!r) return false;
-  const before = { ...r }; Object.assign(r, p); saveLocal(); render();
+  const before = { ...r }; Object.assign(r, p);
+  if (key === "shop" && Object.prototype.hasOwnProperty.call(p, "done")) mzMarkShopDone(id);
+  saveLocal();
+  if (!mzSkipShopPatchRender(p)) {
+    if (key === "shop" && typeof softRender === "function") softRender();
+    else render();
+  }
+  if (mode === "cloud" && key === "shop") {
+    const fields = Object.keys(p).filter(f => ["name", "qty", "unit", "done", "aisle", "source"].includes(f));
+    const imm = mzShopDoneOnlyPatch(p) && screen === "app" && view === "courses";
+    const tCommit0 = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    const res = await mzCommitShopChange(before, r, fields.length ? fields : ["done"], imm ? { immediate: true } : undefined);
+    if (typeof window.mzShopPerfMarkShopCommit === "function") {
+      window.mzShopPerfMarkShopCommit(id, tCommit0, res, { immediate: !!imm, patch: p });
+    }
+    if (!res || !res.ok) {
+      Object.assign(r, before);
+      saveLocal();
+      if (!mzSkipShopPatchRender(p)) {
+        if (typeof softRender === "function") softRender();
+        else render();
+      }
+      mzShopRefuse(res);
+      if (typeof window.mzShopPerfMarkShopRollback === "function") window.mzShopPerfMarkShopRollback(id, "patch_reject");
+      return false;
+    }
+    if (res.pending || res.deferred) mzShopDeferTrack(id, before, r);
+    else mzShopDeferPending.delete(id);
+    if (key === "shop" && Object.prototype.hasOwnProperty.call(p, "done") && typeof window.mzShopPerfMarkShopEmit === "function") {
+      window.mzShopPerfMarkShopEmit(id, { done: !!r.done });
+    }
+    return true;
+  }
   if (mode === "cloud") {
     const { error } = await sb.from(TABLES[key]).update(p).eq("id", id);
-    if (error) { Object.assign(r, before); saveLocal(); render(); fail(error); return false; }
+    if (error) {
+      Object.assign(r, before); saveLocal();
+      if (!(key === "shop" && mzSkipShopPatchRender(p))) {
+        if (key === "shop" && typeof softRender === "function") softRender();
+        else render();
+      }
+      fail(error); return false;
+    }
   }
   return true;
 }
 async function remove(key, id) {
+  if (typeof mzCloudFirst !== "undefined" && mzCloudFirst && !mzCloudFirst.canWriteMetier()) {
+    mzCloudFirst.refuse();
+    return;
+  }
   if (key === "events") mzMarkOwnWrite(id);
   const r = S[key].find(x => x.id === id); if (!r) return;
   S[key] = S[key].filter(x => x.id !== id); saveLocal(); render();
+  if (mode === "cloud" && key === "shop") {
+    const res = await mzCommitShopChange(r, null, ["removed"], { immediate: true });
+    if (!res || !res.ok) mzShopRefuse(res);
+    return;
+  }
   if (mode === "cloud") {
     const { error } = await sb.from(TABLES[key]).delete().eq("id", id);
     if (error) { S[key].push(r); saveLocal(); render(); fail(error); }
@@ -246,6 +1048,13 @@ async function removeMany(key, ids) {
   if (!ids.length) return;
   const gone = S[key].filter(x => ids.includes(x.id));
   S[key] = S[key].filter(x => !ids.includes(x.id)); saveLocal(); render();
+  if (mode === "cloud" && key === "shop") {
+    if (typeof cmNoteShop === "function") gone.forEach(r => cmNoteShop(cmShopKey(r), mzShopLine(r, false), mzShopLine(r, true), ["removed"]));
+    const res = typeof cmCommitShop === "function" ? await cmCommitShop(sb, S.hh && S.hh.id) : { ok: false, message: "Registre indisponible" };
+    mzApplyShopCommit(res);
+    if (!res || !res.ok) mzShopRefuse(res);
+    return;
+  }
   if (mode === "cloud") {
     const { error } = await sb.from(TABLES[key]).delete().in("id", ids);
     if (error) { S[key].push(...gone); saveLocal(); render(); fail(error); }
@@ -255,6 +1064,13 @@ async function addMany(key, rows) {
   if (!rows.length) return;
   rows = rows.map(r => ({ id: uuid(), household_id: S.hh.id, ...r }));
   S[key].push(...rows); saveLocal(); render();
+  if (mode === "cloud" && key === "shop") {
+    if (typeof cmNoteShop === "function") rows.forEach(r => cmNoteShop(cmShopKey(r), null, mzShopLine(r, false), ["name", "qty", "unit", "done", "aisle", "source"]));
+    const res = typeof cmCommitShop === "function" ? await cmCommitShop(sb, S.hh && S.hh.id) : { ok: false, message: "Registre indisponible" };
+    mzApplyShopCommit(res);
+    if (!res || !res.ok) mzShopRefuse(res);
+    return;
+  }
   if (mode === "cloud") {
     const { error } = await sb.from(TABLES[key]).insert(rows);
     if (error) { const ids = rows.map(r => r.id); S[key] = S[key].filter(x => !ids.includes(x.id)); saveLocal(); render(); fail(error); }
@@ -267,9 +1083,55 @@ function mzNetMsg(e) {
   return m;
 }
 window.mzNetMsg = mzNetMsg;
+function mzHumanError(raw, layer) {
+  const s = String(raw == null ? "" : raw).trim();
+  if (!s) return "";
+  const low = s.toLowerCase();
+  const googleish = layer === "google" || /quota|ratelimit|queries per minute|meals-sync|agenda google|agenda repas|internal error|bad_gateway/i.test(s);
+  if (googleish) {
+    if (/quota|ratelimit|queries per minute/i.test(s)) {
+      return "L’agenda Google « Repas » est saturé pour le moment. Le Carnet est enregistré. Réessayez plus tard.";
+    }
+    if (/500|502|internal error|bad_gateway/i.test(s)) {
+      return "L’agenda Google « Repas » n’a pas pu être mis à jour. Le Carnet est enregistré.";
+    }
+    if (/lecture seule|readonly|forbidden/i.test(s)) {
+      return "L’agenda Google « Repas » est en lecture seule. Dans Google Agenda, donnez le droit de modifier les événements.";
+    }
+    if (/reconnect|not_connected|connectez google/i.test(s)) {
+      return "Connectez Google Agenda dans Ma famille pour y copier les repas.";
+    }
+    return "L’agenda Google « Repas » n’a pas pu être mis à jour. Le Carnet est enregistré.";
+  }
+  if (layer === "auth" || /jwt expired|invalid jwt|pgrst301/i.test(s) || /^unauthorized$|^not authorized$/i.test(s)) {
+    return "Cette action n’est pas autorisée pour votre compte, ou la session a expiré. Reconnectez-vous puis réessayez.";
+  }
+  if (/user_state_direct_write_refused|direct_write_refused/i.test(s) || (layer === "carnet" && (low === "42501" || /permission denied/i.test(s)))) {
+    return "L’enregistrement du Carnet a été refusé par le serveur. Réessayez.";
+  }
+  if (/pas de connexion|failed to fetch|networkerror|load failed|offline|network request failed/i.test(s)) {
+    return "Pas de connexion : la modification n’a pas été enregistrée. Réessayez.";
+  }
+  if (/rev_mismatch/i.test(s)) return "Enregistrement refusé : le planning a changé sur l’autre téléphone. Réessayez.";
+  if (/schema_pending|pgrst202|does not exist|schema cache/i.test(s)) return "Enregistrement indisponible pour le moment.";
+  if (layer === "projection") return "Le Carnet est enregistré. L’accueil n’a pas pu être aligné. Réessayez.";
+  if (/^forbidden$|^42501$|^403$/i.test(s) && layer !== "google") {
+    return "L’enregistrement a été refusé par le serveur. Réessayez.";
+  }
+  return s;
+}
+window.mzHumanError = mzHumanError;
+function stateUid() {
+  if (typeof S !== "undefined" && S && S.hh && S.hh.carnet_user) return S.hh.carnet_user;
+  if (typeof user !== "undefined" && user && user.id) return user.id;
+  return null;
+}
 function fail(e) {
   console.warn(e);
-  toast(navigator.onLine === false ? "Pas de connexion : la modification n'a pas été enregistrée." : "La modification n'a pas été enregistrée. Réessayez dans un instant.");
+  const raw = e && (e.message || e.code);
+  toast(navigator.onLine === false
+    ? "Pas de connexion : la modification n'a pas été enregistrée."
+    : (mzHumanError(raw) || "La modification n'a pas été enregistrée. Réessayez dans un instant."));
 }
 
 /* ---------- Supabase ---------- */
@@ -464,6 +1326,175 @@ window.maisonneeLoyaltyCloudSession = async function () {
     userId: account.id };
 };
 
+/* Agenda Google « Repas » : on n'efface jamais un événement existant.
+   Une copie iPhone incomplète a déjà vidé samedi/dimanche en recréant l'agenda à partir d'une semaine locale trop courte. */
+const MZ_GMEAL_COOL_KEY = "mz_gmeal_cool";
+const MZ_GMEAL_COOL_MS = 8 * 60e3;
+function mzGMealCoolActive() {
+  let t = Number(typeof mzPushGoogleMeals !== "undefined" && mzPushGoogleMeals.coolUntil) || 0;
+  if (!t && typeof LS !== "undefined" && LS.get) t = Number(LS.get(MZ_GMEAL_COOL_KEY, 0)) || 0;
+  if (t && t <= Date.now()) {
+    t = 0;
+    try { if (typeof LS !== "undefined" && LS.del) LS.del(MZ_GMEAL_COOL_KEY); } catch (_) {}
+  }
+  if (typeof mzPushGoogleMeals !== "undefined") mzPushGoogleMeals.coolUntil = t;
+  return t > Date.now();
+}
+function mzGMealCoolSet(until) {
+  const t = Number(until) || 0;
+  mzPushGoogleMeals.coolUntil = t;
+  try {
+    if (typeof LS === "undefined") return;
+    if (t > Date.now()) LS.set(MZ_GMEAL_COOL_KEY, t);
+    else if (LS.del) LS.del(MZ_GMEAL_COOL_KEY);
+  } catch (_) {}
+}
+function mzGMealCoolArm() { mzGMealCoolSet(Date.now() + MZ_GMEAL_COOL_MS); }
+function mzGMealCoolClear() { mzGMealCoolSet(0); }
+mzPushGoogleMeals.coolUntil = 0;
+try { mzGMealCoolActive(); } catch (_) {}
+async function mzPushGoogleMeals(verbose) {
+  if (mzPushGoogleMeals.busy) return { ok: false, skipped: "busy" };
+  if (mzGMealCoolActive()) {
+    if (verbose && typeof toast === "function") {
+      toast("L’agenda Google « Repas » est en pause. Réessayez dans quelques minutes. Le Carnet est enregistré.", null, null, null, "agenda");
+    }
+    return { ok: false, skipped: "cooldown", code: "google_quota" };
+  }
+  if (typeof gServer !== "function") return { ok: false, skipped: "nogoogle" };
+  const plan = (S.carnetPlan && S.carnetPlan.weeks) || {};
+  const names = (S.carnetPlan && S.carnetPlan.names) || {};
+  const days = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+  const times = { midi: ["12:00", "13:30"], soir: ["19:30", "21:00"] };
+  const desired = {};
+  for (const [wk, slots] of Object.entries(plan)) {
+    for (const [k, sl] of Object.entries(slots || {})) {
+      if (!sl || sl.__removed) continue;
+      const [dn, meal] = String(k).split("|");
+      if (meal !== "midi" && meal !== "soir") continue;
+      const i = days.indexOf(dn);
+      if (i < 0) continue;
+      const date = addDays(wk, i);
+      const title = (sl.note && String(sl.note).trim())
+        || (sl.left ? "Restes : " + String(sl.left).trim() : "")
+        || (names[sl.id] || "")
+        || (sl.label && sl.label !== sl.id ? String(sl.label).trim() : "");
+      if (!title) continue;
+      const t = times[meal];
+      desired["carnet" + date.replace(/-/g, "") + meal] = {
+        summary: (meal === "midi" ? "Midi : " : "Soir : ") + title,
+        start: { dateTime: date + "T" + t[0] + ":00", timeZone: "Europe/Paris" },
+        end: { dateTime: date + "T" + t[1] + ":00", timeZone: "Europe/Paris" },
+        transparency: "transparent",
+        description: "Ajouté par le Carnet de menus",
+        status: "confirmed"
+      };
+    }
+  }
+  if (!Object.keys(desired).length) return { ok: true, n: 0 };
+  mzPushGoogleMeals.busy = true;
+  try {
+    const weeks = Object.keys(plan);
+    const body = await gServer("meals-sync", "POST", { events: desired, weeks });
+    if (body && body.skipped === "busy") {
+      if (typeof rGMealStatus !== "undefined") rGMealStatus = { ok: false, skipped: "busy", skipped_scope: body.skipped_scope || "", at: Date.now() };
+      if (verbose && typeof toast === "function") {
+        toast("Une mise à jour de l’agenda Google est déjà en cours. Réessayez dans un instant. Le Carnet est enregistré.", null, null, null, "agenda");
+      }
+      return { ok: false, skipped: "busy" };
+    }
+    if (body && body.skipped === "cooldown") {
+      mzGMealCoolArm();
+      if (typeof rGMealStatus !== "undefined") rGMealStatus = { ok: false, skipped: "cooldown", skipped_scope: body.skipped_scope || "", partial: true, at: Date.now() };
+      if (verbose && typeof toast === "function") {
+        toast("L’agenda Google « Repas » est en pause. Réessayez dans quelques minutes. Le Carnet est enregistré.", null, null, null, "agenda");
+      }
+      return { ok: false, skipped: "cooldown", partial: true };
+    }
+    const partial = !!body.partial;
+    if (partial) mzGMealCoolArm();
+    else mzGMealCoolClear();
+    if (typeof rGMealStatus !== "undefined") {
+      rGMealStatus = partial
+        ? { ok: false, partial: true, cal: body.calendar || "Repas", n: Number(body.changed) || 0, at: Date.now() }
+        : { ok: true, partial: false, cal: body.calendar || "Repas", n: Number(body.changed) || 0, at: Date.now() };
+    }
+    if (verbose && typeof toast === "function") {
+      const note = partial
+        ? "Agenda Google « " + (body.calendar || "Repas") + " » : synchronisation partielle. Certains repas restent à envoyer. Réessayez plus tard."
+        : (body.changed
+          ? "Agenda Google « " + (body.calendar || "Repas") + " » mis à jour (" + body.changed + ")."
+          : "Agenda Google « " + (body.calendar || "Repas") + " » déjà à jour.");
+      toast(note, null, null, null, "agenda");
+    }
+    return { ok: !partial, n: Number(body.changed) || 0, partial };
+  } catch (e) {
+    console.warn("mzPushGoogleMeals", e && e.message);
+    mzGMealCoolArm();
+    if (typeof rGMealStatus !== "undefined") rGMealStatus = { ok: false, error: "google_sync", at: Date.now() };
+    if (verbose && typeof toast === "function") {
+      toast(mzHumanError((e && e.message) || "", "google"), null, null, null, "agenda");
+    }
+    return { ok: false, code: "google_sync" };
+  } finally {
+    mzPushGoogleMeals.busy = false;
+  }
+}
+
+/** Sync Carnet distant (user_state) : un seul debounce pour plan + iframe, évite les triples Realtime. */
+let mzCarnetRemoteT = null;
+let mzCarnetRemoteBusy = false;
+let mzCarnetRemoteAgain = false;
+let mzLastCarnetRemoteAt = 0;
+function mzScheduleCarnetRemoteSync() {
+  clearTimeout(mzCarnetRemoteT);
+  mzCarnetRemoteT = setTimeout(async () => {
+    mzCarnetRemoteT = null;
+    if (mzCarnetRemoteBusy) { mzCarnetRemoteAgain = true; return; }
+    mzCarnetRemoteBusy = true;
+    mzCarnetRemoteCoalesce = true;
+    try {
+      if (typeof refreshCarnetPlan === "function") await refreshCarnetPlan();
+      if (screen === "app" && (view === "repas" || view === "courses") && typeof carnetRefresh === "function") {
+        await carnetRefresh();
+      }
+    } finally {
+      mzCarnetRemoteCoalesce = false;
+      mzCarnetRemoteBusy = false;
+      mzLastCarnetRemoteAt = Date.now();
+      window.mzLastCarnetRemoteAt = mzLastCarnetRemoteAt;
+      if (screen === "app" && view === "courses" && typeof window.cxApplyRemoteHavePaint === "function") {
+        try {
+          if (window.cxApplyRemoteHavePaint() && typeof window.mzShopPerfMarkRt === "function") {
+            window.mzShopPerfMarkRt("menu_have_paint");
+          }
+        } catch (_) {}
+      }
+      if (mzCarnetRemotePendingRender) {
+        mzCarnetRemotePendingRender = false;
+        softRender();
+      }
+      if (mzCarnetRemoteAgain) { mzCarnetRemoteAgain = false; mzScheduleCarnetRemoteSync(); }
+    }
+  }, screen === "app" && view === "courses" ? 160 : 360);
+}
+window.mzScheduleCarnetRemoteSync = mzScheduleCarnetRemoteSync;
+window.mzLastCarnetRemoteAt = 0;
+window.mzCarnetRemoteSyncBusy = () => mzCarnetRemoteBusy;
+
+let mzLastLoadCloudAt = 0;
+window.mzLastLoadCloudAt = 0;
+const MZ_VIS_LOAD_COOLDOWN_MS = 12000;
+async function mzReloadMealsSlice(hid) {
+  if (!sb || !hid) return;
+  const ml = await sb.from("meals").select("*").eq("household_id", hid).gte("day", addDays(today(), -14));
+  if (!ml.error) {
+    S.meals = ml.data || [];
+    saveLocal();
+  }
+}
+window.mzReloadMealsSlice = mzReloadMealsSlice;
+
 /* Lecture de l'aperçu des repas dans le Carnet commun : même source que la page Repas.
    L'ancien tableau meals reste intact pour le pont et ses actions existantes. */
 async function refreshCarnetPlan() {
@@ -472,30 +1503,107 @@ async function refreshCarnetPlan() {
   try {
     const { data, error } = await sb.from("user_state").select("menu,updated_at").eq("user_id", owner).maybeSingle();
     if (error) throw error;
-    const weeks = data && data.menu && data.menu.menu && data.menu.menu.weeks;
+    const seen = data && data.updated_at;
+    if (seen && seen === window.mzPlanSeen && S.carnetPlan && S.carnetPlan.weeks) {
+      const remoteWeeks = data && data.menu && data.menu.menu && data.menu.menu.weeks;
+      if (remoteWeeks && typeof remoteWeeks === "object" && typeof MzMeals !== "undefined" && MzMeals.mergePlanWeeks) {
+        S.carnetPlan.weeks = MzMeals.mergePlanWeeks(S.carnetPlan.weeks, remoteWeeks);
+      }
+      if (!Array.isArray(S.carnetPlan.trips) || !S.carnetPlan.trips.length) {
+        const inner0 = data.menu && data.menu.menu || {};
+        if (Array.isArray(inner0.trips) && inner0.trips.length) S.carnetPlan.trips = inner0.trips;
+      }
+      if (typeof mzPushPlanIntoCarnet === "function" && (!mzCloudActive() || (window.CK && window.CK.shopSynced))) mzPushPlanIntoCarnet({ afterCloud: true });
+      mzRtBump("meals");
+      return;
+    }
+    window.mzPlanSeen = seen || "";
+    let weeks = data && data.menu && data.menu.menu && data.menu.menu.weeks;
     if (!weeks || typeof weeks !== "object") return;
     const ids = [...new Set(Object.values(weeks).flatMap(w => Object.values(w || {}).map(slot => slot && slot.id).filter(Boolean)))];
     const names = { ...(S.carnetPlan && S.carnetPlan.owner === owner ? S.carnetPlan.names : {}) };
+    for (const r of S.recipes || []) {
+      if (r && r.name) {
+        if (r.legacy_id) names[r.legacy_id] = r.name;
+        if (r.id) names[r.id] = r.name;
+        names["c-" + r.id] = r.name;
+      }
+    }
+    const putBook = rows => {
+      S.recipes = S.recipes || [];
+      for (const recipe of rows || []) {
+        if (!recipe) continue;
+        if (recipe.legacy_id) names[recipe.legacy_id] = recipe.name;
+        if (recipe.id) { names[recipe.id] = recipe.name; names["c-" + recipe.id] = recipe.name; }
+        const i = S.recipes.findIndex(r => r && (r.id === recipe.id || (recipe.legacy_id && r.legacy_id === recipe.legacy_id)));
+        if (i >= 0) S.recipes[i] = Object.assign({}, S.recipes[i], recipe);
+        else S.recipes.push(recipe);
+      }
+    };
+    const bookCols = "id,legacy_id,name,cat,time,serves,ing,image,photo_path,steps";
     const legacy = ids.filter(id => !id.startsWith("c-"));
     if (legacy.length) {
-      const result = await sb.from("recipes").select("legacy_id,name").in("legacy_id", legacy);
-      if (!result.error) for (const recipe of result.data || []) names[recipe.legacy_id] = recipe.name;
+      const result = await sb.from("recipes").select(bookCols).in("legacy_id", legacy);
+      if (!result.error) putBook(result.data);
     }
     const custom = ids.filter(id => id.startsWith("c-")).map(id => id.slice(2));
     if (custom.length) {
-      const result = await sb.from("recipes").select("id,name").in("id", custom);
-      if (!result.error) for (const recipe of result.data || []) names["c-" + recipe.id] = recipe.name;
+      const result = await sb.from("recipes").select(bookCols).in("id", custom);
+      if (!result.error) putBook(result.data);
     }
     if (!S.hh || S.hh.carnet_user !== owner) return;
-    S.carnetPlan = { owner, weeks, names, updatedAt: data.updated_at };
+    const prev = S.carnetPlan && S.carnetPlan.weeks;
+    if (prev && typeof MzMeals !== "undefined" && MzMeals.mergePlanWeeks) {
+      weeks = MzMeals.mergePlanWeeks(prev, weeks);
+    }
+    for (const w of Object.values(weeks)) {
+      for (const s of Object.values(w || {})) {
+        if (!s || !s.id) continue;
+        if (names[s.id]) s.label = names[s.id];
+        else if (s.label === s.id) delete s.label;
+      }
+    }
+    const inner = data.menu && data.menu.menu || {};
+    S.carnetPlan = { owner, weeks, names, priv: (data.menu && data.menu.priv) || {}, updatedAt: data.updated_at, shopBoughtUntil: inner.shopBoughtUntil || "", shopDays: inner.shopDays || null, trips: Array.isArray(inner.trips) ? inner.trips : [] };
+    try {
+      if (!(typeof repasDemoMode === "function" && repasDemoMode())) {
+        const holdKey = (typeof mzStatusHoldLsKey === "function") ? mzStatusHoldLsKey() : "mz_status_hold";
+        const bag = Object.assign({}, window.mzStatusHold || {}, (typeof LS !== "undefined" && LS.get(holdKey, {})) || {});
+        for (const [id, h] of Object.entries(bag)) {
+          if (!h || !h.state) continue;
+          const parts = String(id).split("|");
+          if (parts.length < 3) continue;
+          const wk = parts[0], key = parts[1] + "|" + parts[2];
+          const slot = (((S.carnetPlan.weeks || {})[wk] || {})[key]);
+          if (!slot) continue;
+          if (slot.mealState === h.state) continue;
+          slot.mealState = h.state;
+          slot.keep = h.state !== "Proposé";
+          slot.lock = h.state === "En courses" || h.state === "Courses faites";
+          slot.stAt = Number(h.at) || Date.now();
+          if (h.state === "Courses faites") slot.shopBought = true;
+        }
+      }
+    } catch (_) {}
     saveLocal();
-    if (screen === "app" && view === "home") softRender();
+    if (typeof mzPushNamesIntoCarnet === "function") mzPushNamesIntoCarnet();
+    if (typeof mzHydrateRecipesFromBook === "function") mzHydrateRecipesFromBook();
+    try {
+      const trips = S.carnetPlan && S.carnetPlan.trips;
+      if (typeof CK !== "undefined" && CK.ready && Array.isArray(trips) && trips.length && typeof cev === "function") {
+        cev(`(()=>{const t=${JSON.stringify(trips)};if(!Array.isArray(t)||!t.length)return;if((menu.trips||[]).length>=t.length)return;menu.trips=t;})()`);
+      }
+    } catch (_) {}
+    if (typeof mzPushPlanIntoCarnet === "function" && (!mzCloudActive() || (window.CK && window.CK.shopSynced))) mzPushPlanIntoCarnet({ afterCloud: true });
+    mzRtBump("meals");
   } catch (error) {
     console.warn("Aperçu des repas du Carnet : synchronisation différée", error);
   }
 }
 
 async function loadCloud(hid) {
+  const seq = ++mzLoadCloudSeq;
+  const shopSeq = ++mzShopApplySeq;
   const since = addDays(today(), -60);
   // Foyer + Shelly d’abord : la domotique n’attend pas photos / messages.
   const [hh, mm, shly] = await Promise.all([
@@ -503,6 +1611,7 @@ async function loadCloud(hid) {
     sb.from("household_members").select("*").eq("household_id", hid),
     sb.from("shelly_devices").select("*").eq("household_id", hid).order("position")
   ]);
+  if (seq !== mzLoadCloudSeq) return;
   if (hh.error) throw hh.error;
   if (mm.error) throw mm.error;
   S.hh = hh.data;
@@ -528,24 +1637,34 @@ async function loadCloud(hid) {
   ]);
   const [bd, ex, dc, sc] = await Promise.all(["birthdays", "expenses", "documents", "schedule"].map(t => sb.from(t).select("*").eq("household_id", hid)));
   const v3 = ![bd, ex, dc, sc].some(r => r.error);
+  if (seq !== mzLoadCloudSeq) return;
   const bad = [tk, lg, ev, ml, sh].find(r => r.error);
   if (bad) throw bad.error;
   const v2 = !ms.error && !lc.error;
   const recipes = S.recipes, favs = S.favs;
   const carnetPlan = S.carnetPlan && S.carnetPlan.owner === hh.data.carnet_user ? S.carnetPlan : null;
   Object.assign(S, {
-    favs, tasks: tk.data, log: lg.data, events: ev.data, meals: ml.data, shop: sh.data,
+    favs, tasks: tk.data, log: lg.data, events: ev.data, meals: ml.data,
     msgs: v2 ? ms.data.reverse() : (S.msgs || []), locs: v2 ? lc.data : (S.locs || []), v2,
     bdays: v3 ? bd.data : (S.bdays || []), exp: v3 ? ex.data : (S.exp || []),
     docs: v3 ? dc.data : (S.docs || []), sched: v3 ? sc.data : (S.sched || []), v3,
     recipes, carnetPlan
   });
+  if (seq !== mzLoadCloudSeq) return;
+  if (shopSeq === mzShopApplySeq) mzServerShopRows(sh.data || []);
   saveLocal();
+  mzTasksHydrated = true;
+  if (typeof mzCloudFirst !== "undefined" && mzCloudFirst) mzCloudFirst.markStale(false);
   refreshCarnetPlan();
+  if (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.load === "function") {
+    mzShopFav.load().then(() => { if (screen === "app" && view === "courses" && typeof softRender === "function") softRender(); }).catch(() => {});
+  }
   sb.from("photos").select("*").eq("household_id", hid).order("created_at", { ascending: false }).limit(2000)
     .then(ph => {
       if (!ph.error && S.hh && S.hh.id === hid) { S.photos = ph.data || []; S.v4 = true; }
     }).catch(() => {});
+  mzLastLoadCloudAt = Date.now();
+  window.mzLastLoadCloudAt = mzLastLoadCloudAt;
 }
 
 /* V9.8 — centre de notifications local à cet appareil (aucune table Supabase ajoutée). */
@@ -593,27 +1712,27 @@ const mzIncomingShop = new Map();
 // Les rafraîchissements de données peuvent précéder l’événement realtime.
 // Ne pas confondre « déjà présent dans S.shop » avec « notification déjà envoyée ».
 const mzNotifiedShopIds = new Set();
+const mzNotifiedShopNames = new Map();
 let mzShopPollBusy = false;
 let mzShopPollTimer = null;
 // Repli si le flux Realtime est interrompu : comparer avec les IDs déjà connus.
 async function mzPollShopAdds() {
   if (mzShopPollBusy || mode !== "cloud" || !sb || !S.hh || !user || document.visibilityState !== "visible") return;
   mzShopPollBusy = true;
+  const pollSeq = ++mzShopApplySeq;
   try {
     const {data,error}=await sb.from("shopping_items").select("*").eq("household_id",S.hh.id);
     if(error) return;
     const before=JSON.stringify((S.shop||[]).map(x=>[x.id,x.done,x.name,x.qty,x.updated_at||x.added_at||""]));
-    const known=new Set((S.shop||[]).map(x=>x.id));
+    const known=new Set((S._shopServer||[]).map(x=>x.id));
     for(const row of data||[]) {
       if(!known.has(row.id)) mzNoticeShopInsert(row);
-      const i=S.shop.findIndex(x=>x.id===row.id);
-      if(i<0) S.shop.push(row); else S.shop[i]=row;
     }
-    const ids=new Set((data||[]).map(x=>x.id));
-    S.shop=S.shop.filter(x=>ids.has(x.id));
+    if (pollSeq !== mzShopApplySeq) return;
+    mzServerShopRows(data||[]);
     const after=JSON.stringify((S.shop||[]).map(x=>[x.id,x.done,x.name,x.qty,x.updated_at||x.added_at||""]));
     if (before===after) return;
-    saveLocal(); softRender();
+    saveLocal(); mzRtBump("shop");
   } catch(e) { console.warn("Courses : vérification des ajouts",e); }
   finally {mzShopPollBusy=false;}
 }
@@ -623,28 +1742,15 @@ function mzStartShopPoll() {
 }
 let mzIncomingShopTimer = null;
 function mzNoticeShopInsert(row) {
-  if (!row || row.done || String(row.source || '').startsWith('carnet:') || String(row.source || '').startsWith('menu:')) return;
-  if (row.added_by && row.added_by === S.me) return;
-  // Les écritures locales optimistes figurent déjà dans S.shop.
-  if (mzNotifiedShopIds.has(row.id)) return;
-  mzNotifiedShopIds.add(row.id);
-  mzIncomingShop.set(row.id, {id:row.id, name:String(row.name || 'Article')});
-  clearTimeout(mzIncomingShopTimer);
-  mzIncomingShopTimer = setTimeout(() => {
-    const items = [...mzIncomingShop.values()]; mzIncomingShop.clear();
-    if (!items.length || screen !== 'app' || mzNoticePrefs().shopping === false) return;
-    const names = items.map(x => x.name);
-    const notice = mzStoreNotice(items);
-    const msg = names.length === 1 ? 'Nouvel article ajouté : ' + names[0]
-      : names.length + ' nouveaux articles ajoutés aux courses : ' + names.slice(0, 3).join(', ') + (names.length > 3 ? '…' : '');
-    toast(msg, 'Voir', () => { mzMarkRead(notice.id); mzGoToItems(notice.items); });
-  }, 1100);
+  /* Notifications Courses désactivées temporairement : la liste continue de se mettre à jour. */
 }
 
 function listen(hid) {
+  if (typeof cmDiagRealtimeOff === "function" && cmDiagRealtimeOff()) return;
   if (rt) { sb.removeChannel(rt); rt = null; }
   rt = sb.channel("foyer-" + hid);
   for (const [key, table] of Object.entries(TABLES)) {
+    if (key === "msgs") continue;
     if (V2.includes(key) && !S.v2) continue;
     if (V3.includes(key) && !S.v3) continue;
     if (key === "photos" && !S.v4) continue;
@@ -652,23 +1758,86 @@ function listen(hid) {
     rt.on("postgres_changes", { event: "*", schema: "public", table }, p => {
       if (key === "shop" && p.eventType === "INSERT") mzNoticeShopInsert(p.new);
       if (key === "events") mzNoticeAgenda(p);
+      if (key === "shop") {
+        let base = Array.isArray(S._shopServer) ? S._shopServer.slice() : (S.shop || []).slice();
+        if (p.eventType === "DELETE") {
+          const delId = p.old && p.old.id;
+          if (delId && typeof cmShopOpen === "function") {
+            const hit = base.find(x => x && x.id === delId);
+            const sk = hit && typeof cmShopKey === "function" ? cmShopKey(hit) : "";
+            if (sk && cmShopOpen(sk)) { mzRtBump("shop"); return; }
+          }
+          S._shopServer = base.filter(x => x.id !== delId);
+        } else {
+          const row = p.new; if (row.household_id !== hid) return;
+          if (typeof cmShopTombstoned === "function" && typeof cmShopKey === "function") {
+            const sk = cmShopKey(row);
+            if (sk && cmShopTombstoned(sk)) return;
+          }
+          base = mzShopRtMergeRow(base, row);
+          S._shopServer = base;
+        }
+        const rtRev = S.hh && S.hh.shopping_rev;
+        mzServerShopRows(S._shopServer, rtRev);
+        saveLocal(); mzRtBump("shop");
+        return;
+      }
       if (p.eventType === "DELETE") { S[key] = S[key].filter(x => x.id !== p.old.id); }
       else {
         const row = p.new; if (row.household_id !== hid) return;
         { const i = S[key].findIndex(x => x.id === row.id); if (i >= 0) S[key][i] = row; else S[key].push(row); }
       }
-      saveLocal(); softRender();
+      saveLocal(); mzRtBump(key);
     });
   }
+  let mzRtUserStateT = null;
   if (S.hh && S.hh.carnet_user) {
     rt.on("postgres_changes", { event: "*", schema: "public", table: "user_state", filter: "user_id=eq." + S.hh.carnet_user },
-      () => { refreshCarnetPlan(); });
+      () => {
+        clearTimeout(mzRtUserStateT);
+        mzRtUserStateT = setTimeout(() => { mzScheduleCarnetRemoteSync(); }, 120);
+      });
   }
-  rt.on("postgres_changes", { event: "UPDATE", schema: "public", table: "households", filter: "id=eq." + hid }, p => { S.hh = p.new; saveLocal(); softRender(); });
+  rt.on("postgres_changes", { event: "*", schema: "public", table: "shopping_favorites", filter: "household_id=eq." + hid }, () => {
+    if (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.load === "function") {
+      mzShopFav.load().then(() => {
+        if (screen === "app" && view === "courses") {
+          if (typeof softRender === "function") softRender();
+          else mzKeepCoursesScroll(() => render());
+        }
+      }).catch(() => {});
+    }
+  });
+  rt.on("postgres_changes", { event: "*", schema: "public", table: "recipes" }, p => {
+    if (p.eventType === "DELETE") {
+      if (Array.isArray(S.recipes) && p.old && p.old.id) S.recipes = S.recipes.filter(r => r && r.id !== p.old.id);
+    } else if (p.new) {
+      S.recipes = S.recipes || [];
+      const row = p.new;
+      const i = S.recipes.findIndex(r => r && (r.id === row.id || (row.legacy_id && r.legacy_id === row.legacy_id)));
+      if (i >= 0) S.recipes[i] = Object.assign({}, S.recipes[i], row);
+      else S.recipes.push(row);
+    }
+    saveLocal();
+    if (typeof mzHydrateRecipesFromBook === "function") mzHydrateRecipesFromBook();
+    mzRtBump("meals");
+  });
+  rt.on("postgres_changes", { event: "UPDATE", schema: "public", table: "households", filter: "id=eq." + hid }, p => { S.hh = p.new; saveLocal(); mzRtBump("hh"); });
   rt.subscribe();
+  listenMsgs(hid);
 }
 // re-render without disturbing an open sheet or a field being typed in
-let pending = false, homePaintTimer = null;
+let pending = false, homePaintTimer = null, softRenderDebounce = null;
+function mzKeepCoursesScroll(fn) {
+  const keep = screen === "app" && view === "courses";
+  const y = keep ? (window.scrollY || window.pageYOffset || 0) : 0;
+  fn();
+  if (keep) {
+    const go = () => window.scrollTo(0, y);
+    go();
+    requestAnimationFrame(go);
+  }
+}
 function softRender() {
   // live views update in place so typing a message or looking at the map is not interrupted
   if (screen === "app" && view === "messages" && $("#msgList") && !$("#sheet").open) { renderMsgs(); return; }
@@ -686,7 +1855,15 @@ function softRender() {
     }, 220);
     return;
   }
-  render();
+  clearTimeout(softRenderDebounce);
+  softRenderDebounce = setTimeout(() => {
+    softRenderDebounce = null;
+    if ($("#sheet").open || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) {
+      pending = true;
+      return;
+    }
+    mzKeepCoursesScroll(() => render());
+  }, 48);
 }
 
 async function loadRecipes() {
@@ -694,7 +1871,7 @@ async function loadRecipes() {
   if (mode !== "cloud") { S.recipes = DEMO_RECIPES; return S.recipes; }
   let all = [], error = null;
   for (let from = 0; ; from += 1000) {
-    const r = await sb.from("recipes").select("id,legacy_id,name,cat,time,serves,ing,image,steps").order("name").range(from, from + 999);
+    const r = await sb.from("recipes").select("id,legacy_id,name,cat,time,serves,ing,image,photo_path,steps").order("name").range(from, from + 999);
     if (r.error) { error = r.error; break; }
     all = all.concat(r.data || []); if (!r.data || r.data.length < 1000) break;
   }
@@ -716,6 +1893,7 @@ function mzStoreLocalPreferred() {
 window.mzStoreLocalPreferred = mzStoreLocalPreferred;
 
 function mzOfflineStartup(reason, notify = true) {
+  mzTasksHydrated = true;
   const snapshot = mzReadLocalFoyer();
   if (snapshot && snapshot.hh) {
     if (!S.hh || S.hh.id !== snapshot.hh.id) S = { ...blank(), ...snapshot, recipes: null };
@@ -743,7 +1921,7 @@ function mzMigrateCacheQuota() {
     const slim = {
       hh: s.hh, me: s.me, members: s.members || [], shelly: s.shelly || [],
       vShelly: !!s.vShelly, shop: s.shop || [], tasks: s.tasks || [],
-      events: s.events || [], meals: s.meals || [], at: Date.now()
+      events: s.events || [], meals: s.meals || [], msgReadAt: s.msgReadAt || 0, at: Date.now()
     };
     localStorage.removeItem("mz_cache");
     localStorage.setItem("mz_core", JSON.stringify(slim));
@@ -809,6 +1987,15 @@ function mzConsumePetDeepLink(url) {
     url.searchParams.delete("event");
     used = true;
   }
+  const mealDay = url.searchParams.get("jour");
+  const mealSlot = url.searchParams.get("repas");
+  if (mealDay && /^\d{4}-\d{2}-\d{2}$/.test(mealDay) && (mealSlot === "midi" || mealSlot === "soir")) {
+    const act = url.searchParams.get("action") === "cuisiner" ? "cuisiner" : "recette";
+    LS.set("mz_open_meal", { day: mealDay, meal: mealSlot, action: act, t: Date.now() });
+    view = "repas"; LS.set("mz_view", "repas");
+    url.searchParams.delete("jour"); url.searchParams.delete("repas"); url.searchParams.delete("action");
+    used = true;
+  }
   if (url.searchParams.get("log") === "1") {
     LS.set("mz_pet_log_open", "1");
     url.searchParams.delete("log");
@@ -821,6 +2008,33 @@ function mzConsumePetDeepLink(url) {
   }
   if (used) mzNavDiag("consume", "pet=" + (LS.get("mz_open_pet") || "") + " event=" + (LS.get("mz_pet_event") || ""));
   return used;
+}
+
+/** Lien direct agenda Pixar : ?v=repas&jour=YYYY-MM-DD&repas=midi|soir&action=recette|cuisiner → fiche recette ou mode cuisiner. */
+function mzResumePendingMealDeepLink() {
+  const o = LS.get("mz_open_meal", null);
+  if (!o) return;
+  LS.del("mz_open_meal");
+  if (!o.day || Date.now() - Number(o.t || 0) > 3600000) return;
+  try {
+    view = "repas"; LS.set("mz_view", "repas");
+    rWeek = mondayOf(o.day);
+    const k = RDAYS[isoDay(o.day) - 1] + "|" + o.meal;
+    if (screen === "app") render();
+    const sheetOpen = () => { const d = document.querySelector("#sheet"); return !!(d && d.open); };
+    const go = () => {
+      const id = rCookSlotId(k);
+      if (!id) { toast("Pas de recette liée à ce repas."); try { mealSlotSheet(k); } catch (_) {} return; }
+      if (o.action === "cuisiner") { rCookStart(k); return; }
+      // Même chemin que le bouton « Voir la recette » de la fiche du repas.
+      try { mealSlotSheet(k); } catch (_) {}
+      setTimeout(() => {
+        const b = document.querySelector('#sheet [data-act="rRecipe"]');
+        if (b) b.click();
+      }, 350);
+    };
+    rNeedCarnet(go, { toast: false });
+  } catch (e) { console.warn(e); }
 }
 
 function mzFinishPetDeepLink(url, replaceHistory) {
@@ -841,32 +2055,49 @@ function mzResumePendingPetDeepLink() {
 }
 
 async function init() {
+  mzApplyCoursesReset();
   mzMigrateCacheQuota();
   const url = new URL(location.href), code = url.searchParams.get("code");
   let deepUsed = mzConsumePetDeepLink(url);
-  if (!deepUsed) {
-    try { deepUsed = await mzRestorePendingNavFromSw(); } catch (_) {}
-  }
-  if (deepUsed) history.replaceState(null, "", url.pathname + url.search + url.hash);
-  if (code) { LS.set("mz_join", code.toUpperCase()); url.searchParams.delete("code"); history.replaceState(null, "", url.pathname + url.search + url.hash); }
-  // Accès direct à la carte depuis un raccourci, en conservant la navigation habituelle.
+  if (code) { LS.set("mz_join", code.toUpperCase()); url.searchParams.delete("code"); }
   if (url.searchParams.get("cartes") === "1") {
     view = "fidelite"; LS.set("mz_view", "fidelite");
   }
-  if (mode === "demo") { S = demoUpgrade(LS.get("mz_demo", null)) || demoData(); screen = "app"; render(); return geoTick(); }
-  // Afficher immédiatement le dernier état local du foyer authentifié.
-  // Sans cet état, ne JAMAIS afficher le formulaire de connexion en mode avion :
-  // il est inutilisable sans réseau et cache les cartes sauvegardées dans IndexedDB.
+  if (url.searchParams.get("demo") === "repas" && mode !== "cloud") {
+    mode = "demo";
+    LS.set("mz_mode", "demo");
+  }
+  if (mode === "demo") {
+    mzTasksHydrated = true;
+    S = demoUpgrade(LS.get("mz_demo", null)) || demoData();
+    screen = "app";
+    if (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.load === "function") {
+      mzShopFav.load().then(function () { if (screen === "app" && view === "courses") render(); }).catch(function () {});
+    }
+    render();
+    return geoTick();
+  }
+  mzTasksHydrated = navigator.onLine === false;
   const cache = mzReadLocalFoyer();
   if (mode === "cloud" && cache && cache.hh) {
     S = { ...blank(), ...cache, recipes: null };
+    mzAdoptCachedShop(cache);
+    screen = "app"; render();
+  } else if (mode === "cloud" && LS.get("mz_hh", null)) {
+    S = { ...blank(), ...(cache || {}), hh: (cache && cache.hh) || { id: LS.get("mz_hh"), name: "Foyer" }, recipes: null };
+    mzAdoptCachedShop(cache || S);
     screen = "app"; render();
   } else if (navigator.onLine === false) {
     mzOfflineStartup("Mode avion : cartes conservées sur cet iPhone.");
-    return;
   } else {
     screen = "loading"; render();
+    setTimeout(() => { if (screen === "loading") mzOfflineStartup("Ouverture sans attendre le réseau.", false); }, 2000);
   }
+  if (deepUsed) history.replaceState(null, "", url.pathname + url.search + url.hash);
+  try {
+    if (!deepUsed) deepUsed = await mzRestorePendingNavFromSw();
+    if (deepUsed) history.replaceState(null, "", url.pathname + url.search + url.hash);
+  } catch (_) {}
   // Hors ligne avec un cache du foyer : utiliser les données locales sans
   // lancer de CDN Supabase, d'authentification ni de requêtes réseau.
   if (navigator.onLine === false) return;
@@ -927,6 +2158,7 @@ async function mzResumeCloudSession() {
 
 async function enterCloud() {
   if (!user || !sb) return;
+  if (typeof cmDiagCloudBlocked === "function" && cmDiagCloudBlocked()) return;
   if (mzEnterCloudRunning) return mzEnterCloudRunning;
   mzEnterCloudRunning = mzEnterCloudBody();
   try { await mzEnterCloudRunning; }
@@ -956,24 +2188,69 @@ async function mzEnterCloudBody() {
   LS.set("mz_hh", hid); mode = "cloud"; LS.set("mz_mode", "cloud");
   mzWakeDomotique();
   try { await loadCloud(hid); } catch (e) { console.warn(e); toast("Synchro en attente (réseau ?)"); }
-  listen(hid); screen = "app"; render(); geoTick(); mzStartShopPoll(); mzLoadNoticePrefs();
+  listen(hid); screen = "app"; render(); geoTick(); mzStartShopPoll(); mzStartMsgPoll(); mzLoadNoticePrefs();
   mzWakeDomotique();
   if (typeof carnetBoot === "function") try { carnetBoot(); } catch (_) {}
+  if (typeof mzCarnetRetryShopAfterAuthBridge === "function" && typeof CK !== "undefined" && CK.ready && !CK.shopSynced && CK.shopSyncErr) {
+    mzCarnetRetryShopAfterAuthBridge().catch(() => {});
+  }
   if (typeof gStart === "function") try { gStart(true); } catch (_) {}
-  loadRecipes().then(() => softRender());
+  const mealPending = !!LS.get("mz_open_meal", null);
+  loadRecipes().then(() => { softRender(); if (mealPending) setTimeout(mzResumePendingMealDeepLink, 300); });
   mzResumePendingPetDeepLink();
 }
 
-window.addEventListener("online", () => { if (mode === "cloud") mzResumeCloudSession(); });
+window.addEventListener("online", () => {
+  if (typeof mzCloudFirst !== "undefined" && mzCloudFirst) mzCloudFirst.markStale(false);
+  if (mode !== "cloud") return;
+  mzResumeCloudSession();
+  if (S.hh && typeof loadCloud === "function") loadCloud(S.hh.id).catch(() => {});
+  /* Rejouer cm_shop_pending (have_until / done) dès le retour réseau. */
+  if (typeof mzFlushShopCommit === "function") void mzFlushShopCommit();
+  if (typeof mzTransmitShopPendingAfterReset === "function") void mzTransmitShopPendingAfterReset();
+});
+window.addEventListener("offline", () => {
+  if (typeof mzCloudFirst !== "undefined" && mzCloudFirst) { mzCloudFirst.markStale(true); if (screen === "app") render(); }
+});
+let mzVisCloudT = null;
 document.addEventListener("visibilitychange", async () => {
-  if (document.visibilityState !== "visible" || mode !== "cloud") return;
+  if (document.visibilityState === "hidden" && typeof mzFlushShopCommit === "function") {
+    void mzFlushShopCommit();
+    return;
+  }
+  if (document.visibilityState !== "visible") return;
+  try {
+    if (window.mzBuildGuard && await window.mzBuildGuard.runCheck()) return;
+  } catch (_) {}
+  if (mode !== "cloud") return;
   if (LS.get("mz_open_pet")) mzResumePendingPetDeepLink();
   if (!user || !rt) return mzResumeCloudSession();
   if (!S.hh) return;
-  try { await mzPollShopAdds(); await loadCloud(S.hh.id); softRender(); } catch (e) {}
-  mzWakeDomotique();
-  geoTick();
-  if (typeof gStart === "function") try { gStart(false); } catch (_) {}
+  clearTimeout(mzVisCloudT);
+  mzVisCloudT = setTimeout(async () => {
+    if (document.visibilityState !== "visible" || !S.hh) return;
+    const hid = S.hh.id;
+    const recent = Date.now() - mzLastLoadCloudAt < MZ_VIS_LOAD_COOLDOWN_MS;
+    try {
+      if (recent) {
+        await mzPollShopAdds();
+        if (view === "repas" || view === "courses") mzScheduleCarnetRemoteSync();
+        else {
+          if (typeof refreshCarnetPlan === "function") await refreshCarnetPlan();
+          const rtKey = view === "tasks" ? "tasks" : view === "agenda" ? "events" : view === "messages" ? "msgs" : view === "carte" ? "locs" : view === "repas" ? "meals" : "shop";
+          mzRtBump(rtKey);
+        }
+      } else {
+        mzPollMsgs();
+        await mzPollShopAdds();
+        await loadCloud(hid);
+        mzRtBump("load");
+      }
+    } catch (e) {}
+    mzWakeDomotique();
+    geoTick();
+    if (typeof gStart === "function") try { gStart(false); } catch (_) {}
+  }, 450);
 });
 window.addEventListener("pageshow", ev => {
   if (ev.persisted && LS.get("mz_open_pet")) mzResumePendingPetDeepLink();
@@ -1027,6 +2304,20 @@ async function undoLog(logId, snapshot) {
 }
 const live = () => S.tasks.filter(t => !t.archived);
 const visibleFor = (t, m) => !m || t.assignee === m || !t.assignee;
+/** Accueil tableau de bord : ne pas injecter les titres de tâches dans le HTML
+ *  classique (FOUC iOS avant display:none). Cloud en ligne : attendre la liste
+ *  validée, sans coller une copie locale périmée. Hors ligne : copie locale. */
+function mzHomeDueForPaint() {
+  if (typeof window.maisonneeHomePaint === "function") {
+    try {
+      if (!document.querySelector("main.view-home.ultimate-classic")) return [];
+    } catch (e) { return []; }
+  }
+  if (mode === "cloud" && navigator.onLine !== false && !mzTasksHydrated) return [];
+  const d = today();
+  return live().filter(t => t.next_due <= d).sort((a, b) => a.next_due.localeCompare(b.next_due) || String(a.title || "").localeCompare(String(b.title || "")));
+}
+window.mzHomeDueForPaint = mzHomeDueForPaint;
 
 /* ---------- events ---------- */
 function recurrenceInfo(repeat) {
@@ -1068,17 +2359,29 @@ const mealAt = (day, slot) => S.meals.find(m => m.day === day && m.slot === slot
 function mealName(m) { if (!m) return ""; if (m.recipe_id) { const r = recipeOf(m.recipe_id); if (r) return r.name; } return m.label || (m.recipe_id ? "Recette" : ""); }
 /* null = carnet non chargé ; chaîne vide = réellement aucun repas pour ce créneau. */
 function carnetMealName(day, slot) {
-  if (!(S.hh && S.hh.carnet_user)) return mealName(mealAt(day, slot));
+  const fromTable = mealName(mealAt(day, slot));
+  if (!(S.hh && S.hh.carnet_user)) return fromTable;
   const plan = S.carnetPlan;
-  if (!plan || plan.owner !== S.hh.carnet_user) return null;
+  if (!plan || plan.owner !== S.hh.carnet_user) return fromTable || null;
   const week = plan.weeks && plan.weeks[mondayOf(day)] || {};
   const meal = week[cap(DAYS[isoDay(day) - 1]) + "|" + slot];
-  if (!meal) return "";
-  if (meal.note) return String(meal.note);
-  if (meal.left) return "Restes : " + String(meal.left);
-  if (!meal.id) return "";
-  const recipe = (S.recipes || []).find(r => r.legacy_id === meal.id || "c-" + r.id === meal.id);
-  return recipe && recipe.name || (plan.names && plan.names[meal.id]) || "Repas prévu";
+  if (meal && meal.__removed) return "";
+  if (meal) {
+    if (meal.note) return String(meal.note);
+    if (meal.left) return "Restes : " + String(meal.left);
+    if (meal.id) {
+      if (typeof mzDishName === "function") {
+        const n = mzDishName(meal, plan.names, day, slot);
+        if (n) return n;
+      }
+      const recipe = (S.recipes || []).find(r => r.legacy_id === meal.id || "c-" + r.id === meal.id || r.id === meal.id);
+      const lab = String(meal.label || "").trim();
+      const labOk = lab && lab !== meal.id;
+      return recipe && recipe.name || (plan.names && plan.names[meal.id]) || (labOk ? lab : "") || fromTable || "Repas prévu";
+    }
+    if (meal.label) return String(meal.label);
+  }
+  return fromTable || "";
 }
 function fmtQty(q, u) {
   if (!q) return u && u !== "pièce" ? u : "";
@@ -1131,8 +2434,63 @@ async function menuToShopping(wk) {
 
 /* ---------- messages ---------- */
 const readKey = () => "mz_read_" + (S.hh ? S.hh.id : "");
-const unread = () => { const r = LS.get(readKey(), ""); return S.msgs.filter(m => m.member_id !== S.me && m.created_at > r).length; };
-function updateBadge() { const b = $("#msgBadge"); if (!b) return; const n = view === "messages" ? 0 : unread(); b.hidden = !n; b.textContent = n > 9 ? "9+" : n; }
+function msgTime(iso) {
+  if (typeof iso === "number" && Number.isFinite(iso) && iso > 1e11) return iso;
+  const t = Date.parse(String(iso || ""));
+  return Number.isFinite(t) ? t : 0;
+}
+function isOwnMsg(m) {
+  if (!m) return false;
+  if (S.me && m.member_id === S.me) return true;
+  const mem = member(m.member_id);
+  return !!(user && mem && mem.user_id === user.id);
+}
+function readCursor() {
+  let best = msgTime(S.msgReadAt);
+  const hid = S.hh && S.hh.id;
+  const keys = hid ? ["mz_read_" + hid, "mz_read_", hid && S.me ? "mz_read_" + hid + "_" + S.me : ""] : ["mz_read_"];
+  for (const k of keys) {
+    if (!k) continue;
+    const v = LS.get(k, 0);
+    best = Math.max(best, typeof v === "number" ? (v > 1e11 ? v : msgTime(v)) : msgTime(v));
+  }
+  return best;
+}
+function persistReadCursor(t) {
+  if (!t) return;
+  S.msgReadAt = t;
+  const hid = S.hh && S.hh.id;
+  try { if (hid) localStorage.setItem("mz_read_" + hid, JSON.stringify(t)); } catch (e) {}
+  try { if (hid && S.me) localStorage.setItem("mz_read_" + hid + "_" + S.me, JSON.stringify(t)); } catch (e) {}
+  const patch = obj => { if (obj && typeof obj === "object") obj.msgReadAt = t; return obj; };
+  try {
+    const core = Object.assign({}, mzCoreSnapshot(), LS.get("mz_core", null) || {});
+    localStorage.setItem("mz_core", JSON.stringify(patch(Object.assign(core, mzCoreSnapshot()))));
+  } catch (e) {}
+  try {
+    const cache = LS.get("mz_cache", null);
+    if (cache) localStorage.setItem("mz_cache", JSON.stringify(patch(cache)));
+  } catch (e) {}
+}
+function setReadCursor(iso) {
+  const t = msgTime(iso);
+  if (!t || t < readCursor()) return false;
+  persistReadCursor(t);
+  return true;
+}
+function markMsgsRead() {
+  const last = (S.msgs || []).reduce((a, m) => Math.max(a, msgTime(m.created_at)), 0);
+  if (last) setReadCursor(last);
+}
+const unread = () => { const r = readCursor(); return (S.msgs || []).filter(m => !isOwnMsg(m) && msgTime(m.created_at) > r).length; };
+function updateBadge() {
+  const b = $("#msgBadge");
+  if (view === "messages") markMsgsRead();
+  if (!b) return;
+  const n = unread();
+  b.hidden = !n;
+  b.textContent = n > 9 ? "9+" : n;
+}
 const timeHM = iso => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
 function v2Notice() { return `<div class="empty"><strong>Encore une étape.</strong>Collez le script <b>supabase/migrations/0002_messages_positions.sql</b> dans Supabase (comme le premier), puis rouvrez l'appli.</div>`; }
 function msgListHtml() {
@@ -1142,9 +2500,10 @@ function msgListHtml() {
     const day = ymd(new Date(m.created_at));
     if (day !== lastDay) { out += `<p class="msg-day">${esc(dayLabel(day))}</p>`; lastDay = day; lastWho = null; }
     const mine = m.member_id === S.me, who = member(m.member_id), first = lastWho !== m.member_id;
+    const whoStyle = !mine && who ? `style="--c:${esc(who.color)}"` : "";
     out += `<div class="msg ${mine ? "mine" : ""} ${first ? "first" : ""}">
       ${mine ? "" : first ? av(who, "sm") : `<span class="av-gap"></span>`}
-      <div class="bubble" ${mine ? `data-act="msgMenu" data-v="${m.id}" role="button" tabindex="0" aria-label="Message envoyé à ${esc(timeHM(m.created_at))}, toucher pour supprimer"` : who ? `style="--c:${esc(who.color)}"` : ""}>
+      <div class="bubble" data-act="msgMenu" data-v="${m.id}" role="button" tabindex="0" aria-label="Message ${mine ? "envoyé" : "reçu"} à ${esc(timeHM(m.created_at))}, toucher pour supprimer" ${whoStyle}>
         ${!mine && first ? `<span class="from">${esc(who ? who.name : "Ancien membre")}</span>` : ""}<span class="txt">${esc(m.body)}</span><span class="at">${esc(timeHM(m.created_at))}</span></div></div>`;
     lastWho = m.member_id;
   }
@@ -1154,9 +2513,60 @@ function renderMsgs() {
   const el = $("#msgList"); if (!el) return;
   el.innerHTML = msgListHtml();
   requestAnimationFrame(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  const last = S.msgs.reduce((a, m) => m.created_at > a ? m.created_at : a, "");
-  if (last && document.visibilityState === "visible") LS.set(readKey(), last);
+  if (document.visibilityState === "visible") markMsgsRead();
   updateBadge();
+}
+function applyMsgEvent(payload) {
+  if (!payload) return;
+  if (payload.op === "del" && payload.id) S.msgs = (S.msgs || []).filter(x => x.id !== payload.id);
+  else if (payload.op === "clear") S.msgs = [];
+  else if (payload.row && payload.row.id) {
+    const row = payload.row;
+    const i = (S.msgs || []).findIndex(x => x.id === row.id);
+    if (i >= 0) S.msgs[i] = row; else S.msgs.push(row);
+  } else return;
+  saveLocal();
+  softRender();
+}
+function mzBroadcastMsg(payload) {
+  if (!rtMsg || mode !== "cloud") return;
+  if (typeof cmDiagOutboundSuspended === "function" && cmDiagOutboundSuspended()) return;
+  try { rtMsg.send({ type: "broadcast", event: "chat", payload }); } catch (_) {}
+}
+function listenMsgs(hid) {
+  if (rtMsg) { try { sb.removeChannel(rtMsg); } catch (_) {} rtMsg = null; }
+  if (!sb || !hid || !S.v2) return;
+  rtMsg = sb.channel("foyer-msg-" + hid, { config: { broadcast: { ack: false, self: false } } });
+  rtMsg.on("broadcast", { event: "chat" }, ({ payload }) => applyMsgEvent(payload));
+  rtMsg.on("postgres_changes", { event: "*", schema: "public", table: "messages", filter: "household_id=eq." + hid }, p => {
+    if (p.eventType === "DELETE") applyMsgEvent({ op: "del", id: p.old && p.old.id });
+    else if (p.new) applyMsgEvent({ op: "upsert", row: p.new });
+  });
+  rtMsg.subscribe(status => {
+    if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+      setTimeout(() => { if (S.hh && S.hh.id === hid && mode === "cloud") listenMsgs(hid); }, 2500);
+    }
+  });
+}
+let mzMsgPollBusy = false, mzMsgPollTimer = null;
+async function mzPollMsgs() {
+  if (mzMsgPollBusy || mode !== "cloud" || !sb || !S.hh || !S.v2 || document.visibilityState !== "visible") return;
+  mzMsgPollBusy = true;
+  try {
+    const { data, error } = await sb.from("messages").select("*").eq("household_id", S.hh.id).order("created_at", { ascending: false }).limit(300);
+    if (error || !data) return;
+    const next = data.slice().reverse();
+    const sig = a => (a || []).map(x => x.id + ":" + (x.body || "")).join("|");
+    if (sig(next) === sig(S.msgs)) return;
+    S.msgs = next;
+    saveLocal();
+    softRender();
+  } catch (e) { console.warn("Messages : synchro", e); }
+  finally { mzMsgPollBusy = false; }
+}
+function mzStartMsgPoll() {
+  clearInterval(mzMsgPollTimer);
+  mzMsgPollTimer = setInterval(() => mzPollMsgs(), 4000);
 }
 async function sendMsg(body) {
   if (!S.me) { toast("Votre compte n'est relié à aucun membre de ce foyer."); return false; }
@@ -1165,6 +2575,7 @@ async function sendMsg(body) {
   if (mode === "cloud") {
     const { error } = await sb.from("messages").insert(row);
     if (error) { S.msgs = S.msgs.filter(x => x.id !== row.id); saveLocal(); renderMsgs(); fail(error); return false; }
+    mzBroadcastMsg({ op: "upsert", row });
   }
   return true;
 }
@@ -1280,9 +2691,9 @@ function mzShowNextToast() {
 }
 function mzToastHtml(msg, label) {
   const message = String(msg || "");
-  const error = /impossible|erreur|refus|introuvable|pas de connexion|échou|non enregistrée/i.test(message);
-  const warning = !error && /attention|déjà|manquant|attente|vérifi/i.test(message);
-  const success = !error && !warning && /ajouté|terminé|enregistré|activé|validé|acheté|supprimé|effectué/i.test(message);
+  const error = /impossible|erreur|refus|introuvable|pas de connexion|échou|non enregistrée|n’a pas|n'a pas|autoris|expiré|forbidden|42501|unauthorized/i.test(message);
+  const warning = !error && /attention|déjà|manquant|attente|vérifi|aligné/i.test(message);
+  const success = !error && !warning && /ajouté|terminé|enregistré|activé|validé|acheté|supprimé|effectué|proposé|déplacé|retiré/i.test(message);
   const icon = error ? "⚠️" : warning ? "📝" : success ? "✅" : /course|article|ingrédient/i.test(message) ? "🛒" : "🔔";
   const title = error ? "Action impossible" : warning ? "À noter" : success ? "C’est fait !" : "Maisonnée";
   return {
@@ -1309,8 +2720,9 @@ function mzDismissToast(action, fn) {
   setTimeout(mzShowNextToast, 80);
 }
 function mzPresentToast(item) {
+  const builtProbe = mzToastHtml(item.msg, item.label);
   const sheet = mzSheetDialog();
-  if (sheet) { mzPresentFrontToast(item, sheet); return; }
+  if (sheet && builtProbe.error) { mzPresentFrontToast(item, sheet); return; }
   const host = $("#toast");
   if (!host) { mzToastActive = false; return; }
   if (host.parentElement !== document.body) document.body.appendChild(host);
@@ -1404,13 +2816,17 @@ function mzWatchFront() {
   const follow = () => mzMoveFront();
   mzFrontWatch = follow;
   const sheet = $("#sheet");
+  const inn = $("#sheetIn");
   if (sheet) sheet.addEventListener("scroll", follow, {passive:true});
+  if (inn) inn.addEventListener("scroll", follow, {passive:true});
   window.addEventListener("resize", follow);
 }
 function mzUnwatchFront() {
   if (!mzFrontWatch) return;
   const sheet = $("#sheet");
+  const inn = $("#sheetIn");
   if (sheet) sheet.removeEventListener("scroll", mzFrontWatch);
+  if (inn) inn.removeEventListener("scroll", mzFrontWatch);
   window.removeEventListener("resize", mzFrontWatch);
   mzFrontWatch = null;
 }
@@ -1512,13 +2928,29 @@ function mzNoticeAgenda(p) {
 function mzToastAllowed(kind, msg) {
   if (!kind) return true;
   const message = String(msg || "");
-  if (/impossible|erreur|refus|introuvable|pas de connexion|échou|non enregistrée|n'a pas été enregistrée/i.test(message)) return true;
+  if (/impossible|erreur|refus|introuvable|pas de connexion|échou|non enregistrée|n'a pas été enregistrée|n’a pas/i.test(message)) return true;
   const key = { agenda: "confirm_agenda", courses: "confirm_courses", tasks: "confirm_tasks", domotique: "confirm_domotique" }[kind];
   if (!key) return true;
   return mzNoticePrefs()[key] !== false;
 }
+function mzToastDrop(msg, kind) {
+  if (kind === "tech" || kind === "sync") return true;
+  const s = String(msg || "");
+  if (kind !== "agenda" && /Agenda Google « [^»]+ » (mis à jour|déjà à jour)/i.test(s)) return true;
+  if (/CHANNEL_ERROR|TIMED_OUT/i.test(s)) return true;
+  return false;
+}
 function toast(msg, label, fn, anchor, kind) {
-  if (!mzToastAllowed(kind, msg)) return;
+  const raw = String(msg || "");
+  const layer = kind === "agenda" ? "google" : kind === "auth" ? "auth" : "";
+  const alreadyFr = /[àâéèêëîïôùûçœ]|Carnet|Agenda|enregistr/i.test(raw) && raw.length > 24;
+  const human = alreadyFr ? raw : (mzHumanError(raw, layer) || raw);
+  if (mzToastDrop(human, kind) || mzToastDrop(msg, kind)) {
+    try { console.warn("mz", msg); } catch (_) {}
+    return;
+  }
+  if (!mzToastAllowed(kind, human)) return;
+  msg = human;
   let node = anchor && anchor.nodeType === 1 ? anchor : null;
   const active = document.activeElement;
   if (!node && active && active.closest && active !== document.body) node = active;
@@ -1637,6 +3069,7 @@ function render() {
     }
     view = "home";
   }
+  const staleBanner = (typeof mzCloudFirst !== "undefined" && mzCloudFirst && mzCloudFirst.banner) ? mzCloudFirst.banner() : "";
   const fab = { home: ["Ajouter", "quickAdd"], tasks: ["Tâche", "newTask"], anniv: ["Anniversaire", "newBday"], budget: ["Dépense", "newExp"], docs: ["Document", "newDoc"], edt: ["Créneau", "newSlot"], galerie: ["Photos", "pickPhotos"] }[view];
   if (map) { mapView = { c: map.getCenter(), z: map.getZoom() }; map.remove(); map = null; }
   const composer = view === "messages" && S.v2 ? `<form data-form="msg" class="composer" autocomplete="off"><div class="wrap inline">
@@ -1649,7 +3082,7 @@ function render() {
     : `<span class="inline" style="gap:6px;min-width:0"><button class="icon-btn plain back" data-act="go" data-v="${view === "explore" ? "home" : mod && homePins().includes(view) ? "home" : "explore"}" aria-label="Retour">${I.left}</button>${mod ? mi(view, "sm") : ""}<h1 class="title">${esc(mod ? mod.t : view === "explore" ? "Explorer" : "")}</h1></span>${view === "explore" ? "" : `${avatars}${mzBellHtml()}`}`;
   app.innerHTML = `
     <header class="top"><div class="wrap">${head}</div></header>
-    <main class="wrap view-${view}" id="main">${mzAuthNeedsLogin && navigator.onLine !== false ? `<div class="card" role="status" style="margin-top:12px"><div class="inline" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>Sans réseau fiable : tes courses et tes cartes restent disponibles. Tu pourras te reconnecter en sortant du magasin.</span><button class="btn" type="button" data-act="auth" data-v="login">Se reconnecter</button></div></div>` : ""}${VIEWS[view]()}</main>
+    <main class="wrap view-${view}" id="main">${staleBanner}${mzAuthNeedsLogin && navigator.onLine !== false ? `<div class="card" role="status" style="margin-top:12px"><div class="inline" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>Sans réseau fiable : tes courses et tes cartes restent disponibles. Tu pourras te reconnecter en sortant du magasin.</span><button class="btn" type="button" data-act="auth" data-v="login">Se reconnecter</button></div></div>` : ""}${(() => { try { return VIEWS[view](); } catch (e) { console.warn("Écran", view, e); try { view = "home"; return VIEWS.home(); } catch (_) { return `<p class="muted">Réouverture en cours…</p>`; } } })()}</main>
     ${view === "agenda" || (view === "docs" && S.v3) || (view === "galerie" && S.v4) ? `<div class="cal-create" id="calCreate">
       <div class="cal-create-options" id="calCreateOptions" role="group" aria-label="${view === "docs" ? "Ajouter un dossier ou un document" : view === "galerie" ? "Ajouter des photos ou un album" : "Choisir le type de création"}" hidden>
         ${view === "docs" ? `
@@ -1669,15 +3102,14 @@ function render() {
       <button data-act="go" data-v="messages" ${view === "messages" ? 'aria-current="page"' : ""}>${I.chat}<span>Messages</span><i class="badge" id="msgBadge" hidden></i></button>
       <button data-act="go" data-v="explore" ${view === "explore" ? 'aria-current="page"' : ""}>${I.grid}<span>Explorer</span></button>
     </nav>`;
-  if (view === "messages") renderMsgs();
+  if (view === "messages") { renderMsgs(); mzPollMsgs(); }
   if (view === "carte") mountMap();
   if (typeof afterRender === "function") afterRender();
   if (view === "home" && typeof window.maisonneeHomePaint === "function") {
-    requestAnimationFrame(() => {
-      if (view === "home" && document.querySelector("main.view-home") && typeof window.maisonneeHomePaint === "function") window.maisonneeHomePaint();
-    });
+    window.maisonneeHomePaint();
   }
   updateBadge();
+  if (document.body.classList.contains("maison-sheet-open")) syncSheetChrome();
 }
 
 function whoFilter() {
@@ -1781,7 +3213,8 @@ const VIEWS = {
 
   messages() {
     if (!S.v2) return v2Notice();
-    return `<div id="msgList" class="msgs" aria-live="polite"></div>`;
+    const tools = S.msgs.length ? `<div class="inline msg-tools"><p class="muted small" style="margin:0">Touchez un message pour le supprimer pour tout le foyer.</p><button type="button" class="btn ghost danger" data-act="msgClear">Tout effacer</button></div>` : "";
+    return `${tools}<div id="msgList" class="msgs" aria-live="polite"></div>`;
   },
 
   carte() {
@@ -1857,13 +3290,16 @@ function menuView() {
 function shopView() {
   const items = S.shop, todo = items.filter(x => !x.done), done = items.filter(x => x.done);
   const byAisle = AISLES.map(a => [a, todo.filter(x => x.aisle === a).sort((p, q) => p.name.localeCompare(q.name))]).filter(([, l]) => l.length);
-  const item = x => `<button class="shop-item ${x.done ? "done" : ""}" data-act="shopToggle" data-v="${x.id}" aria-pressed="${!!x.done}"><span class="box">${I.tick}</span><span class="nm">${esc(x.name)}</span><span class="q">${esc(x.qty)}</span></button>`;
+  const item = x => `<button class="shop-item ${x.done ? "done" : ""}" data-act="shopToggle" data-v="${x.id}" data-mz-shop-name="${esc(String(x.name || "").trim().toLocaleLowerCase("fr"))}" aria-pressed="${!!x.done}"><span class="box">${I.tick}</span><span class="nm">${esc(x.name)}</span><span class="q">${esc(x.qty)}</span></button>`;
   const owner = isLinked() ? member((S.members.find(m => m.user_id === S.hh.carnet_user) || {}).id) : null;
   const clearable = done.filter(x => !String(x.source || "").startsWith("carnet:"));
+  const catBlock = `<div class="btns mz-shop-catalogue-access" style="margin-top:8px"><button type="button" class="btn block mz-shop-cat-open" data-act="catOpen" data-v="fav">⭐ Catalogue et favoris</button></div>`;
   return `${isLinked() ? `<div class="card linkcard"><span>Synchronisée avec le Carnet de menus${owner ? " de " + esc(owner.name) : ""}.</span><a class="linkbtn" href="${CARNET_URL}">Ouvrir le Carnet</a></div>` : ""}
-    <form data-form="shopAdd" class="inline" style="margin-top:14px" autocomplete="off">
+    <div class="mz-shop-inlineadd"><label class="mz-shop-label" for="shopIn">Saisir un article</label>
+    <form data-form="shopAdd" class="inline" style="margin-top:0" autocomplete="off">
       <input class="input" id="shopIn" name="name" aria-label="Article à ajouter" placeholder="Ajouter : lait, piles, pain…" enterkeyhint="done">
       <button class="btn ink" type="submit">Ajouter</button></form>
+    ${catBlock}</div>
     ${!items.length ? `<div class="empty" style="margin-top:16px"><strong>La liste est vide.</strong>Ajoutez des articles ci-dessus, ou envoyez les ingrédients du menu depuis l'onglet Menu.</div>` : ""}
     ${byAisle.map(([a, l]) => `<p class="group-h">${esc(a)}</p><div class="list">${l.map(item).join("")}</div>`).join("")}
     ${!todo.length && items.length ? `<div class="empty" style="margin-top:16px"><strong>Tout est dans le panier.</strong></div>` : ""}
@@ -1939,15 +3375,74 @@ function renderSetup(app) {
 /* ---------- sheets ---------- */
 let sheetCtx = null;
 let sheetPageScroll = null;
+function syncSheetChrome() {
+  const open = document.body.classList.contains("maison-sheet-open");
+  const app = document.getElementById("app");
+  if (!app) return;
+  if (open) {
+    app.setAttribute("aria-hidden", "true");
+    try { app.inert = true; } catch (_) {}
+  } else {
+    app.removeAttribute("aria-hidden");
+    try { app.inert = false; } catch (_) {}
+  }
+}
+function layoutSheetStage() {
+  const si = $("#sheetIn");
+  if (!si) return;
+  for (const form of si.querySelectorAll("form")) {
+    const stick = [...form.children].find(el => el.classList && el.classList.contains("sheet-sticky"));
+    const scroll = document.createElement("div");
+    scroll.className = "sheet-scroll";
+    for (const child of [...form.childNodes]) {
+      if (child === stick) break;
+      scroll.appendChild(child);
+    }
+    if (scroll.childNodes.length) form.insertBefore(scroll, form.firstChild);
+    form.classList.add("sheet-form");
+  }
+  const directStick = [...si.children].find(el => el.classList && el.classList.contains("sheet-sticky"));
+  if (directStick) {
+    const scroll = document.createElement("div");
+    scroll.className = "sheet-scroll";
+    for (const child of [...si.children]) {
+      if (child === directStick) break;
+      if (child.classList.contains("sheet-top") || child.classList.contains("sheet-form") || child.classList.contains("sheet-scroll")) continue;
+      scroll.appendChild(child);
+    }
+    if (scroll.childNodes.length) si.insertBefore(scroll, directStick);
+  } else if (![...si.children].some(el => el.classList.contains("sheet-scroll") || el.classList.contains("sheet-form"))) {
+    const scroll = document.createElement("div");
+    scroll.className = "sheet-scroll";
+    for (const child of [...si.children]) {
+      if (child.classList.contains("sheet-top")) continue;
+      scroll.appendChild(child);
+    }
+    if (scroll.childNodes.length) si.appendChild(scroll);
+  }
+  si.classList.add("sheet-stage");
+}
 function lockSheetBackground() {
   if (sheetPageScroll !== null) return;
-  sheetPageScroll = window.scrollY;
+  sheetPageScroll = window.scrollY || window.pageYOffset || 0;
+  window.mzSheetReturnY = sheetPageScroll;
   document.body.style.position = "fixed";
   document.body.style.top = `-${sheetPageScroll}px`;
   document.body.style.left = "0";
   document.body.style.right = "0";
   document.body.style.width = "100%";
+  document.body.style.maxWidth = "100%";
+  document.documentElement.style.overflowX = "clip";
   document.body.classList.add("maison-sheet-open");
+  syncSheetChrome();
+}
+function mzRestoreSheetPageY(y) {
+  const top = y == null ? window.mzSheetReturnY : y;
+  if (top == null) return;
+  const go = () => window.scrollTo(0, top);
+  go();
+  requestAnimationFrame(go);
+  setTimeout(go, 50);
 }
 function unlockSheetBackground() {
   if (sheetPageScroll === null) return;
@@ -1958,8 +3453,11 @@ function unlockSheetBackground() {
   document.body.style.left = "";
   document.body.style.right = "";
   document.body.style.width = "";
+  document.body.style.maxWidth = "";
+  document.documentElement.style.overflowX = "";
   document.body.classList.remove("maison-sheet-open");
-  window.scrollTo(0, y);
+  syncSheetChrome();
+  mzRestoreSheetPageY(y);
 }
 function openSheet(title, body, ctx = {}) {
   const d = $("#sheet");
@@ -1969,19 +3467,22 @@ function openSheet(title, body, ctx = {}) {
   const wasOpen = d.open;
   sheetCtx = ctx;
   $("#sheetIn").innerHTML = `<div class="sheet-top"><div class="grab" aria-hidden="true"></div><div class="sheet-h"><h2 id="sheetTitle">${esc(title)}</h2><button type="button" class="sheet-close-x mz-round-btn mz-round-btn--sm mz-round-btn--close" data-act="closeSheet" aria-label="Fermer">${I.close}</button></div></div>${body}`;
+  layoutSheetStage();
   if (live && mzToastActive) {
     const again = spotSel && d.querySelector(spotSel);
     if (again) again.insertAdjacentElement("afterend", live);
     else d.insertBefore(live, $("#sheetIn"));
   }
   const raised = !wasOpen;
+  const compact = !!ctx.compact;
   const fullScreen = !!ctx.fullScreen;
+  d.classList.toggle("sheet-compact", compact);
   d.classList.toggle("sheet-full", fullScreen);
-  d.classList.toggle("sheet-snap-top", !fullScreen && !!(ctx.snapTop || wasOpen));
+  d.classList.toggle("sheet-snap-top", !fullScreen && !compact && !!(ctx.snapTop || wasOpen));
   resetSheetViewport(d);
   if (raised) { lockSheetBackground(); d.showModal(); }
   if (raised) mzRaiseFrontToast();
-  scrollSheetToTop(d);
+  if (!(ctx && ctx.keepScroll)) scrollSheetToTop(d);
   // Do not focus an input when opening: iOS must keep the keyboard closed.
   if (document.activeElement?.matches?.("input, textarea, select")) document.activeElement.blur();
 }
@@ -2002,11 +3503,14 @@ function resetSheetViewport(d) {
 }
 function scrollSheetToTop(d) {
   const si = $("#sheetIn");
+  const scrolls = si ? si.querySelectorAll(".sheet-scroll") : [];
   d.scrollTop = 0;
   if (si) si.scrollTop = 0;
+  scrolls.forEach(el => { el.scrollTop = 0; });
   requestAnimationFrame(() => {
     d.scrollTop = 0;
     if (si) si.scrollTop = 0;
+    scrolls.forEach(el => { el.scrollTop = 0; });
   });
 }
 function sheetDismissClose() {
@@ -2014,14 +3518,41 @@ function sheetDismissClose() {
   if (btn) btn.click();
   else closeSheet();
 }
-function closeSheet() { const d = $("#sheet"); if (d.open) d.close(); }
+function mzSheetAlert(text) {
+  const si = $("#sheetIn");
+  if (!si) return;
+  let el = si.querySelector(".mz-sheet-alert");
+  if (!el) {
+    el = document.createElement("p");
+    el.className = "err mz-sheet-alert";
+    el.setAttribute("role", "alert");
+    const host = si.querySelector(".sheet-scroll") || si.querySelector("form") || si;
+    host.insertBefore(el, host.firstChild);
+  }
+  el.textContent = String(text || "");
+}
+function closeSheet() {
+  try { if (typeof mzDismissToast === "function") mzDismissToast(false); } catch (_) {}
+  const d = $("#sheet");
+  const y = sheetPageScroll != null ? sheetPageScroll : window.mzSheetReturnY;
+  if (d && d.open) d.close();
+  unlockSheetBackground();
+  if (view === "courses") mzRestoreSheetPageY(y);
+}
 $("#sheet").addEventListener("close", () => {
   const d = $("#sheet");
+  const y = sheetPageScroll != null ? sheetPageScroll : window.mzSheetReturnY;
   resetSheetViewport(d);
-  d.classList.remove("sheet-snap-top", "sheet-full");
+  d.classList.remove("sheet-snap-top", "sheet-full", "sheet-compact");
   unlockSheetBackground();
   sheetCtx = null;
-  if (pending) render();
+  if (pending || view === "repas") {
+    if (view === "courses") mzKeepCoursesScroll(() => render());
+    else render();
+  }
+  if (view === "courses") mzRestoreSheetPageY(y);
+  window.mzSheetReturnY = null;
+  if (typeof rAfterMoveReveal === "function") rAfterMoveReveal();
 });
 // A tap on non-interactive space inside any sheet dismisses the iPhone keyboard.
 $("#sheet").addEventListener("pointerdown", e => {
@@ -2480,7 +4011,11 @@ document.addEventListener("click", async e => {
     case "pushSettings": await showPushSettings(); break;
     case "pushEnable": await enablePush(); break;
     case "pushDisable": await disablePush(); break;
-    case "go": if (v === "recettes") { window.location.assign(CARNET_URL); break; } // the Recettes tile opens the Carnet de menus
+    case "go": if (v === "recettes") {
+      try { LS.set("mz_return", { view: "home", at: Date.now() }); } catch (_) {}
+      window.location.assign(CARNET_URL + (CARNET_URL.indexOf("?") >= 0 ? "&" : "?") + "depuis=maisonnee");
+      break;
+    }
       if (v === "presences" && typeof PR !== "undefined") { const d = today(); PR.y = +d.slice(0,4); PR.m = +d.slice(5,7); PR.wk = mondayOf(d); PR.tab = "cal"; prScrollState = null; }
       document.documentElement.classList.remove("mz-scrolling");
       if (v === "home" && typeof window.mzResetHomePaint === "function") window.mzResetHomePaint();
@@ -2585,7 +4120,7 @@ document.addEventListener("click", async e => {
     case "newMember": memberSheet(null); break;
     case "editMember": memberSheet(member(v)); break;
     case "delMember": closeSheet(); await remove("members", v); break;
-    case "renameHh": openSheet("Nom du foyer", `<form data-form="hhName"><label class="field"><span class="label">Nom</span><input class="input" name="name" value="${esc(S.hh.name)}" required maxlength="60" autofocus></label><div class="btns"><button class="btn primary block" type="submit">Enregistrer</button></div></form>`); break;
+    case "renameHh": openSheet("Nom du foyer", `<form data-form="hhName"><label class="field"><span class="label">Nom</span><input class="input" name="name" value="${esc(S.hh.name)}" required maxlength="60" autofocus></label><div class="sheet-sticky btns"><button class="btn primary block" type="submit">Enregistrer</button></div></form>`); break;
     case "people": await setHh({ people: Math.min(20, Math.max(1, (S.hh.people || 4) + +v)) }); break;
     case "invite": {
       const link = location.origin + location.pathname + "?code=" + S.hh.invite_code;
@@ -2614,8 +4149,30 @@ document.addEventListener("click", async e => {
     case "resetDemo": if (confirm("Effacer toutes les données de la démo ?")) { LS.del("mz_demo"); S = demoData(); saveLocal(); view = "home"; render(); toast("Démo remise à zéro."); } break;
     case "cancelJoin": LS.del("mz_join"); joinPreview = null; setupErr = ""; render(); break;
     case "closeSheet": closeSheet(); break;
-    case "msgMenu": { if (!confirm("Supprimer ce message pour tout le foyer ?")) break; S.msgs = S.msgs.filter(x => x.id !== v); saveLocal(); renderMsgs();
-      if (mode === "cloud") { const { error } = await sb.from("messages").delete().eq("id", v); if (error) fail(error); } break; }
+    case "msgMenu": {
+      if (!confirm("Supprimer ce message pour tout le foyer ?")) break;
+      const gone = S.msgs.find(x => x.id === v);
+      S.msgs = S.msgs.filter(x => x.id !== v); saveLocal(); renderMsgs();
+      if (mode === "cloud") {
+        const { error } = await sb.from("messages").delete().eq("id", v);
+        if (error) { if (gone) S.msgs.push(gone); saveLocal(); renderMsgs(); fail(error); break; }
+        mzBroadcastMsg({ op: "del", id: v });
+      }
+      break;
+    }
+    case "msgClear": {
+      if (!S.msgs.length) break;
+      if (!confirm("Effacer toute la conversation pour le foyer ?")) break;
+      const kept = S.msgs.slice();
+      S.msgs = []; saveLocal(); renderMsgs();
+      if (mode === "cloud") {
+        const { error } = await sb.from("messages").delete().eq("household_id", S.hh.id);
+        if (error) { S.msgs = kept; saveLocal(); renderMsgs(); fail(error); break; }
+        mzBroadcastMsg({ op: "clear" });
+      }
+      toast("Conversation effacée.");
+      break;
+    }
     case "locate": { const l = S.locs.find(x => x.id === v); if (l && map) { map.setView([l.lat, l.lng], 15); window.scrollTo({ top: 0, behavior: "smooth" }); mapMarkers.forEach(mk => { const p = mk.getLatLng(); if (p.lat === l.lat && p.lng === l.lng) mk.openPopup(); }); } break; }
   }
 });
@@ -2641,7 +4198,11 @@ document.addEventListener("input", e => { if (e.target.id === "recSearch") $("#r
 
 async function setHh(p) {
   const before = { ...S.hh }; Object.assign(S.hh, p); saveLocal(); render();
-  if (mode === "cloud") { const { error } = await sb.from("households").update(p).eq("id", S.hh.id); if (error) { S.hh = before; saveLocal(); render(); fail(error); } }
+  if (mode === "cloud") {
+    const { error } = await sb.from("households").update(p).eq("id", S.hh.id);
+    if (error) { S.hh = before; saveLocal(); render(); fail(error); return false; }
+  }
+  return true;
 }
 
 document.addEventListener("change", e => {
@@ -2661,9 +4222,12 @@ document.addEventListener("change", async e => {
 
 document.addEventListener("submit", async e => {
   const f = e.target.closest("form[data-form]"); if (!f) return;
+  if (f.dataset.form === "rPropose" || f.dataset.form === "rPrefs") return;
   e.preventDefault();
+  if (typeof mzUx !== "undefined" && !mzUx.guardForm(f)) return;
   const fd = Object.fromEntries(new FormData(f).entries()), kind = f.dataset.form;
   const btn = f.querySelector("[type=submit]");
+  try {
   switch (kind) {
     case "task": {
       if (fd.task_destination === "google") {
@@ -2688,9 +4252,16 @@ document.addEventListener("submit", async e => {
       if (freq === "weekly" && !row.weekdays.length) row.weekdays = [isoDay(row.next_due)];
       if (freq !== "weekly") row.weekdays = [];
       if (freq !== "every") row.every_n = 1;
-      const id = sheetCtx && sheetCtx.id; closeSheet();
-      if (id) await patch("tasks", id, row);
-      else { await add("tasks", { ...row, archived: false, created_by: user ? user.id : null, created_at: new Date().toISOString() }); toast("Tâche ajoutée.", null, null, null, "tasks"); }
+      const id = sheetCtx && sheetCtx.id;
+      let saved = true;
+      if (id) saved = await patch("tasks", id, row);
+      else {
+        const added = await add("tasks", { ...row, archived: false, created_by: user ? user.id : null, created_at: new Date().toISOString() });
+        saved = !!added;
+        if (saved) toast("Tâche ajoutée.", null, null, null, "tasks");
+      }
+      if (!saved) { toast("La tâche n'a pas été enregistrée. Votre saisie est conservée."); break; }
+      closeSheet();
       break;
     }
     case "remOnly": {
@@ -2808,12 +4379,18 @@ document.addEventListener("submit", async e => {
     }
     case "member": {
       const row = { name: fd.name.trim(), color: chipVal(f, "color") || COLORS[0] };
-      const id = sheetCtx && sheetCtx.id; closeSheet();
-      if (id) await patch("members", id, row);
-      else await add("members", { ...row, user_id: null, role: "member", position: S.members.length ? Math.max(...S.members.map(m => m.position)) + 1 : 0 });
+      const id = sheetCtx && sheetCtx.id;
+      const saved = id ? await patch("members", id, row) : !!(await add("members", { ...row, user_id: null, role: "member", position: S.members.length ? Math.max(...S.members.map(m => m.position)) + 1 : 0 }));
+      if (!saved) { toast("Enregistrement impossible. Votre saisie est conservée."); break; }
+      closeSheet();
       break;
     }
-    case "hhName": closeSheet(); await setHh({ name: fd.name.trim() }); break;
+    case "hhName": {
+      const saved = await setHh({ name: fd.name.trim() });
+      if (saved === false) { toast("Le nom n'a pas été enregistré. Votre saisie est conservée."); break; }
+      closeSheet();
+      break;
+    }
     case "msg": {
       const body = (fd.body || "").trim(); if (!body) break;
       const ta = f.querySelector("textarea"); ta.value = ""; ta.style.height = "auto"; ta.focus();
@@ -2852,16 +4429,17 @@ document.addEventListener("submit", async e => {
       break;
     }
   }
+  } finally { if (typeof mzUx !== "undefined") mzUx.unguardForm(f); }
 });
 
 /* ---------- demo data ---------- */
 const DEMO_RECIPES = [
-  { id: "d-r1", name: "Blanquette de veau", cat: "Plat", time: 120, serves: 4, ing: [{ n: "veau à blanquette", q: 800, u: "g", r: "Boucherie & poisson" }, { n: "carottes", q: 3, u: "pièce", r: "Fruits & légumes" }, { n: "champignons", q: 250, u: "g", r: "Fruits & légumes" }, { n: "crème fraîche", q: 20, u: "cl", r: "Crémerie" }, { n: "riz", q: 300, u: "g", r: "Épicerie" }] },
-  { id: "d-r2", name: "Gratin dauphinois", cat: "Plat", time: 75, serves: 4, ing: [{ n: "pommes de terre", q: 1, u: "kg", r: "Fruits & légumes" }, { n: "crème fraîche", q: 40, u: "cl", r: "Crémerie" }, { n: "lait", q: 25, u: "cl", r: "Crémerie" }, { n: "ail", q: 1, u: "pièce", r: "Fruits & légumes" }] },
-  { id: "d-r3", name: "Soupe de potiron", cat: "Entrée", time: 40, serves: 4, ing: [{ n: "potiron", q: 1, u: "kg", r: "Fruits & légumes" }, { n: "oignons", q: 1, u: "pièce", r: "Fruits & légumes" }, { n: "crème fraîche", q: 10, u: "cl", r: "Crémerie" }] },
-  { id: "d-r4", name: "Quiche lorraine", cat: "Plat", time: 50, serves: 4, ing: [{ n: "pâte brisée", q: 1, u: "pièce", r: "Crémerie" }, { n: "lardons", q: 200, u: "g", r: "Boucherie & poisson" }, { n: "œufs", q: 3, u: "pièce", r: "Crémerie" }, { n: "crème fraîche", q: 20, u: "cl", r: "Crémerie" }] },
-  { id: "d-r5", name: "Saumon, riz et brocolis", cat: "Plat", time: 30, serves: 4, ing: [{ n: "pavés de saumon", q: 4, u: "pièce", r: "Boucherie & poisson" }, { n: "brocolis", q: 1, u: "pièce", r: "Fruits & légumes" }, { n: "riz", q: 300, u: "g", r: "Épicerie" }, { n: "citron", q: 1, u: "pièce", r: "Fruits & légumes" }] },
-  { id: "d-r6", name: "Crêpes", cat: "Dessert", time: 30, serves: 4, ing: [{ n: "farine", q: 250, u: "g", r: "Épicerie" }, { n: "œufs", q: 4, u: "pièce", r: "Crémerie" }, { n: "lait", q: 50, u: "cl", r: "Crémerie" }] }
+  { id: "d-r1", name: "Blanquette de veau", cat: "Plat", time: 120, serves: 4, steps: "Couvrir la viande d'eau avec les carottes.\nPoêler les champignons.\nLier la sauce et servir avec le riz.", ing: [{ n: "veau à blanquette", q: 800, u: "g", r: "Boucherie & poisson" }, { n: "carottes", q: 3, u: "pièce", r: "Fruits & légumes" }, { n: "champignons", q: 250, u: "g", r: "Fruits & légumes" }, { n: "crème fraîche", q: 20, u: "cl", r: "Crémerie" }, { n: "riz", q: 300, u: "g", r: "Épicerie" }] },
+  { id: "d-r2", name: "Gratin dauphinois", cat: "Plat", time: 75, serves: 4, steps: "Émincer les pommes de terre.\nLes superposer avec crème, lait et ail.\nEnfourner jusqu'à ce que ce soit doré.", ing: [{ n: "pommes de terre", q: 1, u: "kg", r: "Fruits & légumes" }, { n: "crème fraîche", q: 40, u: "cl", r: "Crémerie" }, { n: "lait", q: 25, u: "cl", r: "Crémerie" }, { n: "ail", q: 1, u: "pièce", r: "Fruits & légumes" }] },
+  { id: "d-r3", name: "Soupe de potiron", cat: "Entrée", time: 40, serves: 4, steps: "Éplucher et couper le potiron.\nFaire revenir l'oignon, ajouter le potiron et l'eau.\nMixer, lier avec la crème et servir.", ing: [{ n: "potiron", q: 1, u: "kg", r: "Fruits & légumes" }, { n: "oignons", q: 1, u: "pièce", r: "Fruits & légumes" }, { n: "crème fraîche", q: 10, u: "cl", r: "Crémerie" }] },
+  { id: "d-r4", name: "Quiche lorraine", cat: "Plat", time: 50, serves: 4, steps: "Étaler la pâte.\nRépartir les lardons.\nVerser œufs et crème, enfourner.", ing: [{ n: "pâte brisée", q: 1, u: "pièce", r: "Crémerie" }, { n: "lardons", q: 200, u: "g", r: "Boucherie & poisson" }, { n: "œufs", q: 3, u: "pièce", r: "Crémerie" }, { n: "crème fraîche", q: 20, u: "cl", r: "Crémerie" }] },
+  { id: "d-r5", name: "Saumon, riz et brocolis", cat: "Plat", time: 30, serves: 4, steps: "Cuire le riz.\nCuire les brocolis à la vapeur.\nPoêler le saumon et servir avec le citron.", ing: [{ n: "pavés de saumon", q: 4, u: "pièce", r: "Boucherie & poisson" }, { n: "brocolis", q: 1, u: "pièce", r: "Fruits & légumes" }, { n: "riz", q: 300, u: "g", r: "Épicerie" }, { n: "citron", q: 1, u: "pièce", r: "Fruits & légumes" }] },
+  { id: "d-r6", name: "Crêpes", cat: "Dessert", time: 30, serves: 4, steps: "Mélanger farine, œufs et lait.\nLaisser reposer la pâte.\nCuire les crêpes à la poêle.", ing: [{ n: "farine", q: 250, u: "g", r: "Épicerie" }, { n: "œufs", q: 4, u: "pièce", r: "Crémerie" }, { n: "lait", q: 50, u: "cl", r: "Crémerie" }] }
 ];
 function demoData() {
   const hid = "demo", d = today(), t = (title, o) => ({ id: uuid(), household_id: hid, title, room: "Divers", assignee: null, rotate: false, freq: "once", every_n: 1, weekdays: [], next_due: d, effort: 1, notes: "", archived: false, ...o });
@@ -2918,7 +4496,6 @@ function demoUpgrade(d) {
 
 /* ---------- go ---------- */
 if ("serviceWorker" in navigator && location.protocol === "https:") {
-  navigator.serviceWorker.register("sw.js").catch(() => {});
   navigator.serviceWorker.addEventListener("message", ev => {
     if (!ev.data) return;
     if (ev.data.type === "mz-diag") { mzNavDiag("sw", ev.data.stage || ""); return; }
@@ -2938,6 +4515,93 @@ if ("serviceWorker" in navigator && location.protocol === "https:") {
 // avec le déplacement natif du clavier et rend le défilement instable.
 
 // Afficher les erreurs de validation au lieu de laisser « Enregistrer » sans réaction.
+/* iPhone (icône d’accueil) : Safari n’offre pas le tiré pour actualiser. On le fait nous-mêmes. */
+(function mzPullRefresh() {
+  const THRESH = 72;
+  let y0 = 0, dy = 0, armed = false, pulling = false, busy = false;
+  function bar() {
+    let el = document.getElementById("mzPull");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "mzPull";
+      el.className = "mz-pull";
+      el.hidden = true;
+      el.setAttribute("role", "status");
+      document.body.appendChild(el);
+    }
+    return el;
+  }
+  function atTop() {
+    const sheet = document.getElementById("sheet");
+    if (sheet && sheet.open) return false;
+    if (document.body.classList.contains("maison-sheet-open")) return false;
+    if (document.getElementById("mzCookOverlay")) return false;
+    const y = window.scrollY || document.documentElement.scrollTop || 0;
+    return y <= 4;
+  }
+  function blocked(t) {
+    return !!(t && t.closest && t.closest("input,textarea,select,dialog.sheet,.mz-cook-overlay,.pr-scroll"));
+  }
+  async function run() {
+    if (busy) return;
+    busy = true;
+    const el = bar();
+    el.hidden = false;
+    el.classList.add("is-busy");
+    el.classList.remove("is-ready");
+    el.style.setProperty("--mz-pull-y", "28px");
+    el.textContent = "Actualisation…";
+    try {
+      try {
+        const r = await fetch("build.txt", { cache: "no-store" });
+        if (r && r.ok && typeof mzReloadIfBuildDiffers === "function" && await mzReloadIfBuildDiffers(await r.text())) return;
+      } catch (_) {}
+      if (typeof refreshCarnetPlan === "function") await refreshCarnetPlan();
+      if (typeof carnetRefresh === "function") await carnetRefresh();
+      if (typeof loadCloud === "function" && typeof S !== "undefined" && S.hh && typeof mode !== "undefined" && mode === "cloud") {
+        try { await loadCloud(S.hh.id); } catch (_) {}
+      }
+      if (typeof render === "function") render();
+      el.textContent = "C’est à jour";
+      if (typeof toast === "function") toast("C’est à jour.");
+    } catch (_) {
+      el.textContent = "Actualisation impossible";
+    }
+    setTimeout(() => { el.hidden = true; el.classList.remove("is-busy"); busy = false; }, 800);
+  }
+  window.mzPullRefresh = run;
+  document.addEventListener("touchstart", e => {
+    if (busy || e.touches.length !== 1 || !atTop() || blocked(e.target)) { armed = false; return; }
+    y0 = e.touches[0].clientY; dy = 0; pulling = false; armed = true;
+  }, { passive: true });
+  document.addEventListener("touchmove", e => {
+    if (!armed || busy) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy < 14 || !atTop()) {
+      pulling = false;
+      const el = bar();
+      if (!el.classList.contains("is-busy")) el.hidden = true;
+      return;
+    }
+    pulling = true;
+    const el = bar();
+    el.hidden = false;
+    el.classList.toggle("is-ready", dy >= THRESH);
+    el.textContent = dy >= THRESH ? "Relâchez pour actualiser" : "Tirer pour actualiser";
+    el.style.setProperty("--mz-pull-y", Math.min(dy * 0.42, 92) + "px");
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener("touchend", () => {
+    if (!armed) return;
+    armed = false;
+    const el = bar();
+    el.style.setProperty("--mz-pull-y", "28px");
+    if (pulling && dy >= THRESH) run();
+    else if (!busy) el.hidden = true;
+    pulling = false;
+  }, { passive: true });
+})();
+
 document.addEventListener("invalid", event => {
   if (!event.target.closest('form[data-form="event"]')) return;
   const field = event.target;
@@ -2949,3 +4613,84 @@ document.addEventListener("invalid", event => {
     eventFormFeedback(field.form, "Complète le champ obligatoire : " + (field.closest("label")?.querySelector(".label")?.textContent || "titre ou date") + ".");
   }, 30);
 }, true);
+try {
+  if (localStorage.getItem("mz_shop_perf") === "1" && !window.mzShopPerf) {
+    window.mzShopPerf = {
+      renderCalls: 0, softRenderCalls: 0, fullRenderFromSoft: 0, ticks: [], haves: [],
+      shopCommits: [], shopEmits: [], shopRollbacks: [], rtEvents: [],
+      remoteShopPaint: 0, remoteShopFallbackFull: 0, remoteHavePaint: 0,
+      bootAt: 0, bootStableMs: null, lastStablePaint: 0, lastStableNLeft: null,
+      limits: "Mesures sur UN appareil uniquement. rtEvents = réception locale (Realtime), pas latence inter-iPhone.",
+      reset() {
+        this.renderCalls = 0; this.softRenderCalls = 0; this.fullRenderFromSoft = 0;
+        this.ticks = []; this.haves = []; this.shopCommits = []; this.shopEmits = []; this.shopRollbacks = [];
+        this.rtEvents = []; this.remoteShopPaint = 0; this.remoteShopFallbackFull = 0; this.remoteHavePaint = 0;
+        this.bootAt = 0; this.bootStableMs = null; this.lastStablePaint = 0; this.lastStableNLeft = null;
+      },
+      summary() {
+        const pull = (arr, field) => (arr || []).map(x => x[field]).filter(x => typeof x === "number");
+        const med = (arr) => { if (!arr.length) return null; const s = arr.slice().sort((a, b) => a - b); return s[Math.floor(s.length * 0.5)]; };
+        const p95 = (arr) => { if (!arr.length) return null; const s = arr.slice().sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.ceil(s.length * 0.95) - 1)]; };
+        const touchDeltas = (this.ticks || []).map(t => (t.afterPatch != null && t.t != null) ? t.afterPatch - t.t : null).filter(x => x != null);
+        return {
+          renderCalls: this.renderCalls, softRenderCalls: this.softRenderCalls, fullRenderFromSoft: this.fullRenderFromSoft,
+          medianMs: {
+            tickVisualToCommit: med(pull(this.shopCommits, "ms")),
+            haveVisualToLocal: med(pull(this.haves, "localMs")),
+            haveLocalToCloud: med(pull(this.haves, "cloudMs")),
+            tickTouchToPatch: med(touchDeltas)
+          },
+          p95Ms: {
+            tickVisualToCommit: p95(pull(this.shopCommits, "ms")),
+            haveVisualToLocal: p95(pull(this.haves, "localMs")),
+            haveLocalToCloud: p95(pull(this.haves, "cloudMs")),
+            tickTouchToPatch: p95(touchDeltas)
+          },
+          counts: {
+            shopCommits: this.shopCommits.length, shopEmits: this.shopEmits.length, shopRollbacks: this.shopRollbacks.length,
+            rtEvents: this.rtEvents.length, remoteShopPaint: this.remoteShopPaint, remoteShopFallbackFull: this.remoteShopFallbackFull,
+            remoteHavePaint: this.remoteHavePaint, haveSamples: this.haves.length
+          },
+          bootStableMs: this.bootStableMs, lastStableNLeft: this.lastStableNLeft,
+          limits: this.limits
+        };
+      }
+    };
+    const P = window.mzShopPerf;
+    window.mzShopPerfMarkBoot = () => { P.bootAt = Date.now(); };
+    window.mzShopPerfMarkBootStable = () => {
+      if (P.bootAt) P.bootStableMs = Date.now() - P.bootAt;
+      P.bootAt = 0;
+    };
+    window.mzShopPerfMarkHaveVisual = (key, t0) => {
+      P.haves.push({ key, visualAt: t0, phase: "visual" });
+    };
+    window.mzShopPerfMarkHaveLocal = (key, t0, res) => {
+      const row = P.haves[P.haves.length - 1];
+      const t1 = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+      if (row && row.key === key) { row.localMs = t1 - t0; row.local = !!(res && res.ok); row.cloudQueued = res && res.cloud; }
+    };
+    window.mzShopPerfMarkHaveCloud = (key, t0, cloudRes) => {
+      const row = P.haves[P.haves.length - 1];
+      const t1 = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+      if (row && row.key === key) { row.cloudMs = t1 - t0; row.cloud = cloudRes && cloudRes.cloud; }
+    };
+    window.mzShopPerfMarkHaveRollback = (key, res) => {
+      P.shopRollbacks.push({ key, at: Date.now(), reason: res && res.reason });
+    };
+    window.mzShopPerfMarkShopCommit = (id, t0, res, meta) => {
+      const t1 = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+      P.shopCommits.push({ id, ms: t1 - t0, ok: !!(res && res.ok), deferred: !!(res && res.deferred), immediate: !!(meta && meta.immediate) });
+    };
+    window.mzShopPerfMarkShopEmit = (id, payload) => {
+      P.shopEmits.push({ id, at: Date.now(), payload });
+    };
+    window.mzShopPerfMarkShopRollback = (id, why) => {
+      P.shopRollbacks.push({ id, at: Date.now(), why });
+    };
+    window.mzShopPerfMarkRt = (kind) => {
+      P.rtEvents.push({ kind, at: (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now() });
+    };
+    console.info("[mz_shop_perf] Actif. summary() — pas de latence Realtime inter-appareils.");
+  }
+} catch (e) {}

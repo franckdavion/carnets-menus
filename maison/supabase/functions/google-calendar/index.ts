@@ -4,6 +4,15 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { originOk } from "../_shared/cors.ts";
 import "../_shared/google-reminders.js";
+import {
+  GMEAL_BUSY_TTL_SEC,
+  GMEAL_COOL_TTL_SEC,
+  GMEAL_TOUCH_EVERY_MS,
+  gmealClassifyCool,
+  gmealLockBegin,
+  gmealLockRelease,
+  gmealLockTouch
+} from "../_shared/gmeal-sync-lock.js";
 
 const FALLBACK_HOME = "https://carnets-menus.vercel.app/maison/";
 const sbUrl = Deno.env.get("SUPABASE_URL")!;
@@ -25,7 +34,6 @@ function cors(req: Request) {
 }
 function homeFromOrigin(origin: string) {
   if (!originOk(origin)) return FALLBACK_HOME;
-  if (origin.includes("github.io")) return FALLBACK_HOME;
   return origin.replace(/\/$/, "") + "/maison/";
 }
 function safeHome(value: unknown) {
@@ -232,6 +240,204 @@ Deno.serve(async req => {
           patchEventReminders(userId, cal, ev, body)
       });
       return json(req, { results: applied.results, summary: GR.summarizeReminderResults(applied.results as { ok: boolean; name: string; error?: string }[]) });
+    }
+    if (action === "meals-sync" && req.method === "POST") {
+      const asked = await req.json().catch(() => ({})) as { events?: Record<string, Record<string, unknown>>; weeks?: string[] };
+      const eventsIn = asked && asked.events && typeof asked.events === "object" ? asked.events : {};
+      const weekSet = new Set((Array.isArray(asked.weeks) ? asked.weeks : []).filter(w => /^\d{4}-\d{2}-\d{2}$/.test(String(w))));
+      const events: Record<string, {
+        summary: string;
+        start: { dateTime: string; timeZone: string };
+        end: { dateTime: string; timeZone: string };
+        transparency: string;
+        description: string;
+        status: string;
+      }> = {};
+      const idRe = /^carnet\d{8}(midi|soir)$/;
+      const dtRe = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/;
+      for (const [id, raw] of Object.entries(eventsIn)) {
+        if (!idRe.test(id) || !raw || typeof raw !== "object") continue;
+        const summary = String(raw.summary || "").slice(0, 200);
+        const startObj = raw.start && typeof raw.start === "object" ? raw.start as { dateTime?: string } : {};
+        const endObj = raw.end && typeof raw.end === "object" ? raw.end as { dateTime?: string } : {};
+        const start = String(startObj.dateTime || "");
+        const end = String(endObj.dateTime || "");
+        if (!summary || !dtRe.test(start) || !dtRe.test(end)) continue;
+        events[id] = {
+          summary,
+          start: { dateTime: start, timeZone: "Europe/Paris" },
+          end: { dateTime: end, timeZone: "Europe/Paris" },
+          transparency: "transparent",
+          description: String(raw.description || "Ajouté par le Carnet de menus").slice(0, 500),
+          status: "confirmed"
+        };
+      }
+      if (!Object.keys(events).length) return json(req, { error: "Aucun repas à envoyer." }, 400);
+      const lock = await gmealLockBegin(admin, user.id, { busyTtlSec: GMEAL_BUSY_TTL_SEC });
+      if (lock.status === "not_member") return json(req, { error: "not_member" }, 403);
+      if (lock.status === "cooldown") {
+        return json(req, { ok: true, skipped: "cooldown", partial: true, skipped_scope: lock.skipped_scope || "global" }, 200);
+      }
+      if (lock.status !== "ok") {
+        return json(req, { ok: true, skipped: "busy", skipped_scope: lock.skipped_scope || "global" }, 200);
+      }
+      let cool = { global: 0, household: 0, reason: "" };
+      let lastTouch = Date.now();
+      let lastGoogle = { status: 0, detail: "" };
+      try {
+      let token: string;
+      try { token = await googleAccess(user.id); }
+      catch (err) {
+        const code = (err as { code?: string }).code;
+        if (code === "not_connected" || code === "reconnect") return json(req, { error: "Connectez Google Agenda dans Ma famille." }, 400);
+        throw err;
+      }
+      const quotaHit = (status: number, detail: string) =>
+        status === 429 || (status === 403 && /quota|rateLimit|Queries per minute/i.test(detail || ""));
+      const wait = (ms: number) => new Promise(ok => setTimeout(ok, ms));
+      const retryAfterMs = (r: Response) => {
+        const h = r.headers.get("Retry-After");
+        if (!h) return 0;
+        const sec = Number(h);
+        if (Number.isFinite(sec) && sec >= 0) return Math.min(sec * 1000, 5000);
+        const when = Date.parse(h);
+        if (Number.isFinite(when)) return Math.min(Math.max(when - Date.now(), 0), 5000);
+        return 0;
+      };
+      const fetchOnce = async (url: string, init: RequestInit) => fetch(url, init);
+      const fetchMaybeRetry = async (url: string, init: RequestInit, kind: "quota" | "transient") => {
+        let r = await fetchOnce(url, init);
+        if (r.ok) return r;
+        const detail = await r.clone().text().catch(() => "");
+        if (kind === "quota" && quotaHit(r.status, detail)) {
+          const pause = retryAfterMs(r);
+          if (pause > 0) {
+            await wait(pause);
+            r = await fetchOnce(url, init);
+          }
+          return r;
+        }
+        if (kind === "transient" && r.status >= 500 && r.status <= 504 && !quotaHit(r.status, detail)) {
+          await wait(Math.min(retryAfterMs(r) || 400, 2000));
+          return fetchOnce(url, init);
+        }
+        return r;
+      };
+      const listRes = await fetchMaybeRetry(
+        "https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader&maxResults=250",
+        { headers: { Authorization: "Bearer " + token } },
+        "quota"
+      );
+      if (!listRes.ok) {
+        cool = gmealClassifyCool(listRes.status, "bad_gateway");
+        return json(req, { error: "Lecture des agendas Google impossible.", code: "google_sync" }, 502);
+      }
+      const list = await listRes.json();
+      const fold = (s: string) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("fr").trim();
+      const items = (list.items || []) as { id: string; summary?: string; summaryOverride?: string; accessRole?: string }[];
+      const calName = (c: (typeof items)[0]) => fold(c.summaryOverride || c.summary || "");
+      const hits = items.filter(c => calName(c) === "repas" || calName(c).startsWith("repas ") || calName(c).includes("repas"));
+      const cal = hits.find(c => c.accessRole === "owner" || c.accessRole === "writer") || hits[0];
+      if (!cal) {
+        const names = items.map(c => c.summaryOverride || c.summary).filter(Boolean).slice(0, 10).join(", ");
+        return json(req, { error: names ? "Aucun agenda nommé « Repas » parmi : " + names : "Aucun agenda Google trouvé. Reconnectez Google dans Ma famille." }, 400);
+      }
+      if (cal.accessRole !== "owner" && cal.accessRole !== "writer") {
+        return json(req, { error: "L'agenda « " + (cal.summaryOverride || cal.summary) + " » est en lecture seule. Dans Google Agenda, partagez-le avec ce compte (droit Modifier les événements)." }, 403);
+      }
+      const calEnc = encodeURIComponent(cal.id);
+      const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+      const from = new Date(Date.now() - 2 * 864e5).toISOString();
+      const to = new Date(Date.now() + 28 * 864e5).toISOString();
+      const existing: Record<string, { id: string; status?: string; summary?: string; start?: { dateTime?: string } }> = {};
+      let page = "";
+      for (let n = 0; n < 6; n++) {
+        const url = `https://www.googleapis.com/calendar/v3/calendars/${calEnc}/events?singleEvents=true&maxResults=250&timeMin=${encodeURIComponent(from)}&timeMax=${encodeURIComponent(to)}${page ? "&pageToken=" + encodeURIComponent(page) : ""}`;
+        const r = await fetchMaybeRetry(url, { headers: { Authorization: "Bearer " + token } }, "quota");
+        if (!r.ok) {
+          cool = gmealClassifyCool(r.status, "bad_gateway");
+          return json(req, { error: "Lecture de l'agenda Repas impossible.", code: "google_sync" }, 502);
+        }
+        const j = await r.json();
+        for (const e of j.items || []) if (String(e.id).startsWith("carnet")) existing[e.id] = e;
+        page = j.nextPageToken || "";
+        if (!page) break;
+      }
+      const gCall = async (method: string, url: string, body?: unknown): Promise<"ok" | "quota" | "skip"> => {
+        const init: RequestInit = { method, headers, body: body ? JSON.stringify(body) : undefined };
+        let r = await fetch(url, init);
+        if (r.ok || (method === "DELETE" && (r.status === 404 || r.status === 410))) return "ok";
+        let detail = await r.text().catch(() => "");
+        if (quotaHit(r.status, detail)) {
+          lastGoogle = { status: r.status, detail };
+          const pause = retryAfterMs(r);
+          if (pause > 0) {
+            await wait(pause);
+            r = await fetch(url, init);
+            if (r.ok || (method === "DELETE" && (r.status === 404 || r.status === 410))) return "ok";
+            detail = await r.text().catch(() => "");
+            lastGoogle = { status: r.status, detail };
+            if (quotaHit(r.status, detail)) return "quota";
+          } else return "quota";
+        }
+        if (r.status >= 500 && r.status <= 504) {
+          await wait(Math.min(retryAfterMs(r) || 400, 2000));
+          r = await fetch(url, init);
+          if (r.ok || (method === "DELETE" && (r.status === 404 || r.status === 410))) return "ok";
+          detail = await r.text().catch(() => "");
+          if (quotaHit(r.status, detail)) return "quota";
+        }
+        console.warn("meals-sync write", method, r.status);
+        throw new Error("Google " + r.status + (detail ? " · " + detail.slice(0, 80) : ""));
+      };
+      const base = `https://www.googleapis.com/calendar/v3/calendars/${calEnc}/events`;
+      let changed = 0;
+      let partial = false;
+      let wrote = false;
+      for (const [id, ev] of Object.entries(events)) {
+        const ex = existing[id];
+        const same = ex && ex.status !== "cancelled" && ex.summary === ev.summary &&
+          String(ex.start && ex.start.dateTime || "").slice(0, 16) === ev.start.dateTime.slice(0, 16);
+        if (same) continue;
+        if (wrote) await wait(80);
+        if (Date.now() - lastTouch > GMEAL_TOUCH_EVERY_MS) {
+          const t = await gmealLockTouch(admin, lock);
+          if (t.status !== "ok") {
+            partial = true;
+            cool = { global: 0, household: GMEAL_COOL_TTL_SEC, reason: "lost" };
+            break;
+          }
+          lastTouch = Date.now();
+        }
+        let result: "ok" | "quota" | "skip" = "ok";
+        if (!ex) {
+          const r = await fetchMaybeRetry(base, { method: "POST", headers, body: JSON.stringify({ id, ...ev }) }, "quota");
+          if (r.status === 409) result = await gCall("PUT", base + "/" + encodeURIComponent(id), ev);
+          else if (!r.ok) {
+            const detail = await r.text().catch(() => "");
+            if (quotaHit(r.status, detail)) {
+              lastGoogle = { status: r.status, detail };
+              result = "quota";
+            }
+            else {
+              console.warn("meals-sync insert", r.status);
+              throw new Error("Google " + r.status + (detail ? " · " + detail.slice(0, 80) : ""));
+            }
+          }
+        } else result = await gCall("PUT", base + "/" + encodeURIComponent(id), ev);
+        if (result === "quota") { partial = true; break; }
+        changed++;
+        wrote = true;
+      }
+      console.warn("meals-sync", { changed, partial, n: Object.keys(events).length });
+      if (partial && !cool.reason) cool = gmealClassifyCool(lastGoogle.status, lastGoogle.detail);
+      return json(req, { ok: true, calendar: cal.summaryOverride || cal.summary || "Repas", changed, partial });
+      } catch (syncErr) {
+        cool = gmealClassifyCool(0, String(syncErr && (syncErr as Error).message || ""));
+        throw syncErr;
+      } finally {
+        await gmealLockRelease(admin, lock, cool).catch(() => {});
+      }
     }
     return json(req, { error: "Not found" }, 404);
   } catch (e) {

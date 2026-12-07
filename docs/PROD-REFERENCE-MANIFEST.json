@@ -1,0 +1,18 @@
+{
+  "reference_deployment": "dpl_AjFPk2sRA4wCgSaJaNThivUtE2hC",
+  "reference_url": "https://carnets-menus.vercel.app",
+  "built_at_utc": "2026-12-07",
+  "file_count": 289,
+  "key_sha256": {
+    "carnet-cloud.js": "538cda8cd04856d2de51d5d76ae8fc39a4d82a6545a9b2c714e1f2ed6888a78d",
+    "carnet-partage.js": "264dd3be8170f2db24f4ff51b033327259c94c788af7c7f12eae8d31038678fe",
+    "carnet-etapes.js": "7ffa5407970d48b203e56c9e0ddef88b50cd96cc5af50b2a721110974be0d710",
+    "index.html": "5982a3eedae81d355faf9ad95aa194cace10dd526a3a7adddd0a133d81498706",
+    "sw.js": "7e6b616ed48a36456c6660a0221159f9344f5f3ca3df5926814e6b4a7ee1d435",
+    "build.txt": "6682d1b8e141fe6dc899dfc48103fcb5d23a97f999ec85975ef778440edb9bea",
+    "maison/index.html": "6122111db90a4cf717b41f4d0b3e8d019e17571a3b95dd59fcf1281a086bebae",
+    "maison/app.js": "e5c06d52072a812cb0db31b1e2b27a51f50ba0432c09380a578eb414c8649da5",
+    "api/import-recipe.js": "65fbb67e46807a79bbd7dabc65d72f93ac3a5a1c0755d210f78155798c251a4f",
+    "vercel.json": "b5fbb2413f741a652e0fc1f0fe7d8511a0854960d0f88cc63ee0734c52e46636"
+  }
+}

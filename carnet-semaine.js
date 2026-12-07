@@ -1,5 +1,6 @@
 /* ---------- render ---------- */
 function render(){
+  try{
   $("#pplN").textContent=menu.people;
   $("#pplMinus").disabled=menu.people<=1;
   for(const v of["menu","week","rec","shop","wine","set"]){
@@ -21,6 +22,7 @@ function render(){
   if($("#storeSheet")&&!$("#storeSheet").hidden)renderStore();
   if(view==="week")renderWeek(); if(slotK&&!$("#slotSheet").hidden)renderSlotSheet();
   renderIdea(); renderMenu(); renderRecipes(); renderShop(items,extras,ids); renderTrips(); renderDrives();
+  }catch(e){console.warn("Affichage Carnet",e);}
 }
 
 function renderIdea(){
@@ -55,7 +57,9 @@ function renderIdea(){
 // It is set when the cart covers the meal, not by tapping it in advance.
 // "Terminé" means the meal is cooked and does not, by itself, change the list.
 const CM_MEAL_STATES=["Proposé","Gardé","En courses","Courses faites","Terminé"];
-const CM_MEAL_CHOICES=["Proposé","Gardé","En courses","Terminé"];
+const CM_MEAL_CHOICES=["Proposé","Gardé","En courses","Courses faites","Terminé"];
+const CM_MEAL_SECONDARY=["Proposé","Gardé","Courses faites","Terminé"];
+function cmChoiceLabel(st){return st==="Courses faites"?"Acheté":st;}
 function cmMealStatus(s){
   if(!s)return "Proposé";
   if(CM_MEAL_STATES.includes(s.mealState))return s.mealState;
@@ -105,12 +109,14 @@ function cmMarkBought(s){
   if(!s)return;
   s.shopBought=true;s.keep=true;s.lock=true;
   if(s.mealState!=="Terminé")s.mealState="Courses faites";
+  s.stAt=Date.now();s.edAt=Date.now();
 }
 function cmFinishMeal(s,mode){
   if(!s)return;
   const bought=cmShopBought(s);
   if(!bought&&mode==="drop"&&s.lock)cmDropUnchecked(s);
   s.mealState="Terminé";s.keep=true;
+  s.stAt=Date.now();s.edAt=Date.now();
   if(bought){s.shopBought=true;s.lock=true;}
 }
 function cmSetMealStatus(s,state){
@@ -120,6 +126,8 @@ function cmSetMealStatus(s,state){
   s.mealState=state;
   s.keep=state!=="Proposé";
   s.lock=state==="En courses";
+  s.stAt=Date.now();
+  s.edAt=Date.now();
   delete s.shopBought;
 }
 function cmAskLeaveCart(){
@@ -137,24 +145,20 @@ function cmAskLeaveCart(){
 }
 async function cmApplyMealState(k,state){
   const sl=W()[k];
-  if(!sl||isPast(k)||!CM_MEAL_STATES.includes(state))return;
+  if(!sl||!CM_MEAL_STATES.includes(state))return;
   const cur=cmMealStatus(sl);
   if(cur===state)return;
-  if(state==="Terminé"&&cur==="En courses"){
-    const mode=await cmAskLeaveCart();
-    if(!mode)return;
-    cmFinishMeal(sl,mode);
-    toast(mode==="drop"?"Repas terminé. Ce qui n'était pas coché sort de la liste.":"Repas terminé. La liste de courses reste telle quelle.");
-  }else if(state==="Terminé"){
+  const before=state==="En courses"?shopCaptureProjection():null;
+  if(state==="Terminé"){
     cmFinishMeal(sl,"keep");
-    toast("Repas terminé. La liste de courses reste telle quelle.");
+    toast("Repas terminé. La liste de courses n'est pas vidée.");
   }else if(state==="Courses faites"){
     cmMarkBought(sl);
     toast((recipes[sl.id]?recipes[sl.id].name:"Ce repas")+" : ingrédients achetés.");
   }else{
     cmSetMealStatus(sl,state);
     if(state==="En courses")cmEnsureShoppingDay(k);
-    toast(state==="En courses"?"Ajouté aux courses.":state==="Gardé"?"Gardé : rien n'est à acheter.":"Ce repas pourra de nouveau changer.");
+    toast(state==="En courses"?shopAnnounceLockedDiff(before):state==="Gardé"?"Gardé : rien n'est à acheter.":"Ce repas pourra de nouveau changer.");
   }
   render();saveMenu();
   if(typeof lastRecHtml!=="undefined"&&!$("#recSheet").hidden){lastRecHtml="";renderRecSheet();}
@@ -163,9 +167,26 @@ async function cmApplyMealState(k,state){
 function cmStatusChips(k,s){
   const active=cmMealStatus(s);
   const bought=active==="Courses faites"?`<p class="cm-bought">Acheté : ses ingrédients sont comptés comme achetés. Un ingrédient partagé reste pour l'autre repas.</p>`:"";
-  const force=active==="En courses"?`<button type="button" class="btn" data-act="cmBought" data-k="${esc(k)}">Déjà acheté pour ce repas</button>`:"";
-  const tone={Proposé:0,Gardé:1,"En courses":2,Terminé:4};
-  return `<div class="cm-state-box"><strong>État du repas</strong>${bought}<div class="cm-state-options" role="group" aria-label="État du repas">${CM_MEAL_CHOICES.map(st=>`<button type="button" class="cm-state-chip cm-state-${tone[st]}" data-act="cmMealState" data-k="${esc(k)}" data-state="${st}" aria-pressed="${st===active}">${st}</button>`).join("")}</div>${force}</div>`;
+  const tone={Proposé:0,Gardé:1,"En courses":2,"Courses faites":3,Terminé:4};
+  const secondary=`<details class="meal-status-more"><summary>Autres états du repas</summary><div class="cm-state-options" role="group" aria-label="État du repas">${CM_MEAL_SECONDARY.map(st=>`<button type="button" class="cm-state-chip cm-state-${tone[st]}" data-act="cmMealState" data-k="${esc(k)}" data-state="${st}" aria-pressed="${st===active}">${cmChoiceLabel(st)}</button>`).join("")}</div></details>`;
+  let send="";
+  if(active!=="En courses"){
+    send=`<button type="button" class="btn primary block meal-send-shop" data-act="cmMealState" data-k="${esc(k)}" data-state="En courses">Envoyer les ingrédients aux Courses</button>
+      <p class="muted small">Ajoute les ingrédients de ce repas à la liste de Courses partagée avec le foyer.</p>`;
+  }else{
+    const cap=typeof shopCaptureProjection==="function"?shopCaptureProjection():{ok:false};
+    const phase=typeof shopUxSentState==="function"?shopUxSentState({locked:true,complete:cap.complete,calculated:cap.calculated,blocked:cap.blocked,recipesPending:cap.recipesPending,hold:cap.hold,cloudOk:cap.cloudOk,requireCloud:cap.requireCloud}):(cap.ok?"sent":"pending");
+    if(phase==="sent"){
+      send=`<p class="meal-shop-sent" role="status"><strong>Envoyé aux Courses</strong></p>
+        <button type="button" class="btn meal-see-shop" data-act="tab" data-v="shop">Voir les Courses</button>
+        <p class="muted small">Si tu changes de plat ou le nombre de personnes, les ingrédients sont automatiquement actualisés dans les Courses.</p>
+        <button type="button" class="btn meal-bought-btn" data-act="cmBought" data-k="${esc(k)}">Déjà acheté pour ce repas</button>`;
+    }else{
+      send=`<p class="meal-shop-pending" role="status">Repas enregistré, mais les Courses n'ont pas pu être actualisées pour le moment.</p>
+        <button type="button" class="btn meal-see-shop" data-act="tab" data-v="shop">Voir les Courses</button>`;
+    }
+  }
+  return `<div class="cm-state-box"><strong>État du repas</strong>${bought}${send}${secondary}</div>`;
 }
 // state of a meal: proposed (not validated), validated (in the list), shopping done (validated and nothing left to buy for it)
 function mealState(k,s,date){if(!s||!recipes[s.id])return null;if(s.mealState==="Courses faites"||s.shopBought)return["p3","✓ acheté"];if(s.mealState==="Terminé")return["p3","✓ terminé"];if(!s.lock)return["p1","🛒 à ajouter aux courses"];
@@ -223,14 +244,19 @@ function renderRecipes(){
   {const KL={vege:"Végé",poisson:"Poisson",volaille:"Volaille",rouge:"Viande rouge",porc:"Porc"},parts=[...filter.cats,...filter.kinds.map(k=>KL[k]||k),filter.light?"Léger":"",filter.quick?"30 min et moins":"",filter.theme?THEME_LABEL[filter.theme]:""].filter(Boolean);
    $("#filtSum").innerHTML=parts.length?`Filtres : ${esc(parts.join(" · "))} · <button type="button" class="link" data-act="filtReset">effacer</button>`:"";}
   const menuHits=filter.q&&typeof menuSlotIdsMatching==="function"?menuSlotIdsMatching(filter.q):new Set();
+  const seenName=new Set();
   const list=Object.entries(recipes)
     .filter(([,r])=>!filter.cats.length||filter.cats.some(c=>inCat(r,c)))
     .filter(([,r])=>!filter.kinds.length||filter.kinds.includes(kindOf(r)))
     .filter(([id,r])=>recMatch(r,filter.q,"",filter.quick,filter.light,filter.fav,filter.theme==="nouveau"?"":filter.theme)||menuHits.has(id))
-    .sort(filter.theme==="nouveau"?(a,b)=>addedAt(b[0])-addedAt(a[0])||a[1].name.localeCompare(b[1].name,"fr"):(a,b)=>a[1].name.localeCompare(b[1].name,"fr"));
+    .sort(filter.theme==="nouveau"?(a,b)=>addedAt(b[0])-addedAt(a[0])||a[1].name.localeCompare(b[1].name,"fr"):(a,b)=>a[1].name.localeCompare(b[1].name,"fr"))
+    .filter(([,r])=>{
+      const k=typeof recipeNameKey==="function"?recipeNameKey(r.name):String(r.name||"").toLowerCase();
+      if(!k||seenName.has(k))return false;seenName.add(k);return true;
+    });
   const el=$("#recList");
-  if(mode==="loading"){el.innerHTML='<div class="empty">Chargement des recettes…</div>';return;}
-  if(!Object.keys(recipes).length){el.innerHTML='<div class="empty"><strong>Votre carnet est vide</strong>Touchez « Nouvelle recette » pour ajouter votre premier plat.</div>';return;}
+  if(mode==="loading"){el.innerHTML='<div class="empty">Chargement des recettes…</div>';if(typeof applyRecLayout==="function")applyRecLayout();return;}
+  if(!Object.keys(recipes).length){el.innerHTML='<div class="empty"><strong>Votre carnet est vide</strong>Touchez « Nouvelle recette » pour ajouter votre premier plat.</div>';if(typeof applyRecLayout==="function")applyRecLayout();return;}
   if(!list.length){const near=filter.q?closeNames(filter.q,Object.keys(recipes)):[],q=filter.q.trim(),e=encodeURIComponent(q);
     let menuOnly="";
     if(q){const words=deacc(q).split(/\s+/).filter(w=>w.length>1),orph=[];
@@ -238,7 +264,7 @@ function renderRecipes(){
       if(orph.length)menuOnly=`<div class="empty" style="margin-bottom:12px">Au menu : ${[...new Set(orph)].map(n=>`<b>${esc(n)}</b>`).join(" · ")} <span class="muted">(fiche en cours de chargement — ouvrez Menu ou resynchronisez)</span></div>`;}
     const web=q?`<div class="web-find"><span class="label">🌐 Rechercher « ${esc(q)} » sur Internet</span><div class="row"><a class="btn primary" target="_blank" rel="noopener" href="https://www.marmiton.org/recettes/recherche.aspx?aqt=${e}">Marmiton ↗</a><a class="btn" target="_blank" rel="noopener" href="https://www.750g.com/recherche?q=${e}">750g ↗</a><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/search?q=${e}+recette">Google ↗</a></div><span class="muted" style="font-size:12px">Une recette vous plaît ? Copiez son lien et collez-le dans « Importer du web ».</span></div>`:"";
     el.innerHTML=menuOnly+(near.length?`<div class="empty">Pas de « ${esc(filter.q)} »… vouliez-vous dire :<div class="row" style="justify-content:center;margin-top:10px">${near.map(id=>`<button class="btn" data-act="recSearch" data-q="${esc(recipes[id].name)}">${esc(recipes[id].name)}</button>`).join("")}</div></div>`
-      :`<div class="empty">Aucune recette ne correspond${q?` à « ${esc(q)} »`:" à cette recherche"}.</div>`)+web;return;}
+      :`<div class="empty">Aucune recette ne correspond${q?` à « ${esc(q)} »`:" à cette recherche"}.</div>`)+web;if(typeof applyRecLayout==="function")applyRecLayout();return;}
   const shown=list.slice(0,Math.max(recLimit,list.findIndex(([id])=>id===openId)+1));
   el.innerHTML=shown.map(([id,r])=>{
     const sl=slotsOf(id), on=sl.length>0, open=openId===id, p=viewServ[id]||(on?W()[sl[0]].n:menu.people), f=p/(r.serves||4);
@@ -266,6 +292,7 @@ function renderRecipes(){
       <div class="card-btns"><button class="star${r.fav?" on":""}" data-act="fav" data-id="${esc(id)}" aria-pressed="${!!r.fav}" aria-label="${r.fav?"Retirer des favoris":"Ajouter aux favoris"}">${r.fav?"★":"☆"}</button>
       <button class="add${on?" on":""}" data-act="toggle" data-id="${esc(id)}">${on?"✓ Au menu":"+ Menu"}</button></div>
     </div>${det}</article>`;}).join("")+(list.length>shown.length?`<button class="btn" data-act="more" style="align-self:center">Afficher ${Math.min(50,list.length-shown.length)} de plus (${list.length-shown.length} restantes)</button>`:"");
+  if(typeof applyRecLayout==="function")applyRecLayout();
 }
 
 /* before validating: a page with the planned ingredients; tick what to buy, the rest counts as "j'ai déjà" */
@@ -280,9 +307,9 @@ function lockPreview(targets,edit,keep){ // targets: [{w,k}]; edit = a meal alre
   const prev=keep?Object.fromEntries(lockItems.map(i=>[i.key,{buy:i.buy,have:i.d-i.bq}])):{};
   if(edit)targets.forEach(t=>delete sl(t).lock);
   // planned = what the recipes need; listed = what is in the list now (after "j'en ai déjà" or erasing)
-  const q=()=>Object.fromEntries(shopping(true).map(i=>[i.key,i.q]));const bt=menu.bought;
+  const q=()=>Object.fromEntries(shopping(true,{settle:false}).map(i=>[i.key,i.q]));const bt=menu.bought;
   const before=q();menu.bought={};const rawBefore=q();menu.bought=bt;
-  targets.forEach(t=>sl(t).lock=true);const afterL=shopping(true);menu.bought={};const rawAfter=shopping(true);menu.bought=bt;
+  targets.forEach(t=>sl(t).lock=true);const afterL=shopping(true,{settle:false});menu.bought={};const rawAfter=shopping(true,{settle:false});menu.bought=bt;
   if(!edit)targets.forEach(t=>delete sl(t).lock);
   const listedNow=Object.fromEntries(afterL.map(i=>[i.key,i.q]));
   lockItems=rawAfter.map(i=>{const d=i.q-(rawBefore[i.key]||0),cur=Math.max(0,(listedNow[i.key]||0)-(before[i.key]||0)),home=isHave(i),p=prev[i.key];
@@ -310,8 +337,8 @@ function renderLock(){
     ${(()=>{const cur=shopping(),ex=menu.extras||[];if(!cur.length&&!ex.length)return"";
       const gs=RAYONS.map(ry=>({ry,its:cur.filter(i=>(RAYONS.includes(i.r)?i.r:"Divers")===ry).sort((a,b)=>a.n.localeCompare(b.n,"fr"))})).filter(g=>g.its.length);
       return`<details class="lk-cur"><summary>Voir la liste de courses actuelle (${cur.length+ex.length} article${cur.length+ex.length>1?"s":""})</summary>
-        ${gs.map(g=>`<h4>${esc(g.ry)}</h4>${g.its.map(i=>`<div class="lk-cl"><span class="ing-row">${IngredientEmoji.html(i.n)}<span>${esc(i.n)}</span></span><b>${esc(fmt(i.q,i.u))}</b></div>`).join("")}`).join("")}
-        ${ex.length?`<h4>En plus</h4>${ex.map(x=>`<div class="lk-cl"><span class="ing-row">${IngredientEmoji.html(x.t)}<span>${esc(x.t)}</span></span></div>`).join("")}`:""}</details>`;})()}
+        ${gs.map(g=>`<h4>${esc(g.ry)}</h4>${g.its.map(i=>`<div class="lk-cl"><span class="ing-row">${IngredientEmoji.html(i.n)}<span>${esc(i.n)}</span></span><b>${esc(fmt(i.q,i.u))}</b></div>`).join("")}${ex.filter(x=>(typeof shopResolveAisle==="function"?shopResolveAisle(x.t,"Divers"):"Divers")===g.ry).map(x=>`<div class="lk-cl"><span class="ing-row">${IngredientEmoji.html(x.t)}<span>${esc(x.t)}</span></span></div>`).join("")}`).join("")}
+        ${(()=>{const leftover=ex.filter(x=>!RAYONS.includes(typeof shopResolveAisle==="function"?shopResolveAisle(x.t,"Divers"):"Divers"));return leftover.length?leftover.map(x=>`<div class="lk-cl"><span class="ing-row">${IngredientEmoji.html(x.t)}<span>${esc(x.t)}</span></span></div>`).join(""):"";})()}</details>`;})()}
     ${lockEdit?`<button type="button" class="btn danger" data-act="lockUndo" style="align-self:flex-start;order:99">Retirer ce repas des courses</button>`:""}
     ${groups.map(g=>`<div class="lk-ry"><h4>${esc(g.ry)}</h4>${g.its.map(i=>`<div class="lk-it${i.buy?" on":""}"><button type="button" class="lk-t" data-act="lockTog" data-k="${esc(i.key)}" aria-pressed="${i.buy}"><span class="lk-box" aria-hidden="true">${i.buy?"✓":""}</span><span class="lk-n">${IngredientEmoji.html(i.n)}<span class="lk-name">${esc(i.n)}<small>${!i.buy&&i.erased?"effacé de la liste · touchez pour le remettre":i.buy?[i.was?`déjà ${esc(fmt(i.was,i.u))} dans la liste`:"",Math.abs(i.bq-i.d)>1e-6?`prévu ${esc(fmt(i.d,i.u))} · j'en ai déjà ${esc(fmt(Math.max(0,i.d-i.bq),i.u))||"un peu"}`:""].filter(Boolean).join(" · "):"j'ai déjà · pas acheté"}</small></span></span></button>
       ${i.buy?`<span class="lk-q"><button type="button" class="step sm" data-act="lockQ" data-k="${esc(i.key)}" data-d="-1" aria-label="Moins de ${esc(i.n)}">−</button><b>${i.was?"+":""}${esc(fmt(i.bq,i.u))||"?"}</b><button type="button" class="step sm" data-act="lockQ" data-k="${esc(i.key)}" data-d="1" aria-label="Plus de ${esc(i.n)}">+</button></span>`:`<b class="muted">${esc(fmt(i.d,i.u))}</b>`}</div>`).join("")}</div>`).join("")}`;

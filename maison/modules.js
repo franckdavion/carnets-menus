@@ -40,7 +40,7 @@ const monthName = s => parse(s).toLocaleDateString("fr-FR", { month: "long", yea
 const MODS = [
   { k: "tasks", t: "Tâches", g: "Essentiels", sub() { const n = live().filter(t => t.next_due <= today()).length; return live().length ? (n ? `${plural(n, "tâche", "tâches")} aujourd'hui` : "Tout est fait") : "Ajoutez vos tâches"; } },
   { k: "agenda", t: "Calendrier", g: "Essentiels", sub() { const n = occurrences(today(), addDays(today(), 6)).length; return n ? `${plural(n, "événement", "événements")} cette semaine` : "Semaine libre"; } },
-  { k: "courses", t: "Courses", g: "Essentiels", sub() { const n = typeof mzShopTodoCount === "function" ? mzShopTodoCount() : S.shop.filter(x => !x.done).length; return n ? plural(n, "article", "articles") : "Liste vide"; } },
+  { k: "courses", t: "Courses", g: "Essentiels", sub() { const n = typeof mzShopTodoCount === "function" ? mzShopTodoCount() : S.shop.filter(x => !x.done).length; if (n == null) { if (typeof window.CK !== "undefined" && CK.shopSyncErr) return "Synchronisation à réessayer"; if (typeof mzShopCloudInitPending === "function" && mzShopCloudInitPending()) return "Initialisation…"; if (typeof mzShopCloudPending === "function" && mzShopCloudPending()) return "Synchronisation…"; return "Synchronisation…"; } return n ? plural(n, "article", "articles") : "Liste vide"; } },
   { k: "messages", t: "Messages", g: "Essentiels", sub() { const n = unread(); if (n) return plural(n, "nouveau message", "nouveaux messages"); const l = S.msgs.at(-1); return l ? `${(member(l.member_id) || {}).name || "?"} : ${l.body}` : "Écrivez au foyer"; } },
   { k: "repas", t: "Repas", g: "Essentiels", sub() { const name = carnetMealName(today(), "soir"); return name === null ? "Menu en cours de synchronisation" : name ? `Ce soir : ${name}` : "Rien de prévu ce soir"; } },
   { k: "recettes", t: "Recettes", g: "Essentiels", sub() { return (S.recipes && S.recipes.length ? plural(S.recipes.length, "recette", "recettes") + " · " : "") + "ouvrir le Carnet"; } },
@@ -1397,6 +1397,22 @@ function windowDomHomeGates() {
   };
 }
 window.domHomeGates = windowDomHomeGates;
+function domHomeOutdoorTemp() {
+  const v = domMelState && Number(domMelState.outdoor);
+  return Number.isFinite(v) ? v : null;
+}
+window.domHomeOutdoorTemp = domHomeOutdoorTemp;
+function domMelRefreshForHome(after) {
+  if (mode !== "cloud" || !S.hh) return;
+  const now = Date.now();
+  if (window._domMelHomeAt && now - window._domMelHomeAt < 60000 && domHomeOutdoorTemp() != null) return;
+  const first = !window._domMelHomeAt;
+  window._domMelHomeAt = now;
+  domMelRefreshStatus().then(() => domMelRefreshState(!!first)).then(changed => {
+    if (changed && typeof after === "function") after();
+  }).catch(() => {});
+}
+window.domMelRefreshForHome = domMelRefreshForHome;
 function domVoletLine() {
   const volets = domRead().filter(x => x.type === "volet");
   if (!volets.length) return "";
@@ -3528,7 +3544,7 @@ document.addEventListener("submit", e => {
 /* ---------- home and explore ---------- */
 VIEWS.home = function () {
   const d = today(), meName = (meM() || {}).name;
-  const due = live().filter(t => t.next_due <= d).sort((a, b) => a.next_due.localeCompare(b.next_due) || a.title.localeCompare(b.title));
+  const due = typeof mzHomeDueForPaint === "function" ? mzHomeDueForPaint() : [];
   const done = S.log.filter(l => l.done_on === d);
   const total = due.length + done.length;
   const ribbon = total ? `<div class="ribbon" aria-hidden="true">${done.map(l => { const m = member(l.member_id); return `<i class="done" style="background:${m ? esc(m.color) : "var(--muted)"}"></i>`; }).join("")}${due.map(() => "<i></i>").join("")}</div>
@@ -3902,7 +3918,17 @@ document.addEventListener("click", async e => {
     case "openDoc": docSheet(S.docs.find(x => x.id === v)); break;
     case "viewDoc": viewDoc(v); break;
     case "docFilter": docFilter = v; render(); break;
-    case "docOpenFolder": docPath = v || ""; render(); window.scrollTo(0, 0); break;
+    case "docOpenFolder": {
+      docPath = v || "";
+      render();
+      window.scrollTo(0, 0);
+      if (docPath) {
+        const only = S.docs.filter(d => d.category === docPath);
+        const nested = docFolders().some(x => docParent(x) === docPath);
+        if (!nested && only.length === 1) setTimeout(() => docSheet(only[0]), 0);
+      }
+      break;
+    }
     case "newFolder": closeSheet(); if (!S.v3) { view = "docs"; render(); break; } folderSheet(false); break;
     case "docRenameFolder": folderSheet(true); break;
     case "docDelFolder": {
@@ -4331,24 +4357,34 @@ async function gServer(action, method = "GET", payload) {
     headers: { Authorization: "Bearer " + session.access_token, apikey: SB_KEY, ...(payload ? { "Content-Type": "application/json" } : {}) },
     body: payload === undefined ? undefined : JSON.stringify(payload)
   });
-  const body = await res.json();
-  if (!res.ok) throw new Error(body.error || "Erreur Google Agenda");
+  let body = {};
+  try { body = await res.json(); } catch (_) { body = { error: res.status === 502 ? "bad_gateway" : "Internal error" }; }
+  if (!res.ok) {
+    const raw = (body && (body.error || body.message)) || "";
+    const layer = res.status === 401 ? "auth" : "google";
+    const err = new Error((typeof mzHumanError === "function" ? mzHumanError(raw, layer) : raw) || "Erreur Google Agenda");
+    err.code = res.status === 401 ? "auth" : "google_sync";
+    err.status = res.status;
+    throw err;
+  }
   return body;
 }
 let gEnsureRun = null;
 async function gEnsure() {
-  if (gValid()) { G.connected = true; G.googleOff = false; return true; }
-  if (mode !== "cloud" || !user) return false;
+  if (gValid()) { G.connected = true; G.googleOff = false; G.tokenWait = false; return true; }
+  if (mode !== "cloud" || !user) { G.tokenWait = true; return false; }
   if (gEnsureRun) return gEnsureRun;
   gEnsureRun = (async () => {
     try {
       const t = await gServer("token");
       G.connected = !!t.connected;
       G.googleOff = !t.connected;
-      if (!t.connected || !t.access_token) { G.tok = null; return false; }
+      if (!t.connected) { G.tok = null; G.tokenWait = false; return false; }
+      if (!t.access_token) { G.tok = null; G.tokenWait = true; return false; }
       G.tok = { t: t.access_token, exp: Date.parse(t.expires_at) || Date.now() + 3500e3 };
+      G.tokenWait = false;
       return true;
-    } catch (e) { console.warn("Google Agenda", e); return false; }
+    } catch (e) { console.warn("Google Agenda", e); G.tokenWait = true; return false; }
     finally { gEnsureRun = null; }
   })();
   return gEnsureRun;
@@ -4369,11 +4405,21 @@ async function gConnect(silent, then) {
   url.searchParams.delete("google");
   history.replaceState(null, "", url.pathname + url.search + url.hash);
 })();
+const gCtl = typeof cmCreateGcalController === "function" ? cmCreateGcalController() : null;
 async function gApi(path) {
-  const r = await fetch("https://www.googleapis.com/calendar/v3/" + path, { headers: { Authorization: "Bearer " + G.tok.t } });
-  if (r.status === 401) { G.tok = null; throw new Error("expired"); }
-  if (!r.ok) throw new Error("google " + r.status);
-  return r.json();
+  const ms = typeof CM_GCAL_FETCH_TIMEOUT === "number" ? CM_GCAL_FETCH_TIMEOUT : 14000;
+  const ac = typeof AbortController === "function" ? new AbortController() : null;
+  const to = ac ? setTimeout(() => { try { ac.abort(); } catch (_) {} }, ms) : 0;
+  try {
+    const r = await fetch("https://www.googleapis.com/calendar/v3/" + path, { headers: { Authorization: "Bearer " + G.tok.t }, signal: ac ? ac.signal : undefined });
+    if (r.status === 401) { G.tok = null; throw new Error("expired"); }
+    if (!r.ok) throw new Error("google " + r.status);
+    return r.json();
+  } catch (e) {
+    if (e && e.name === "AbortError") throw new Error("google timeout");
+    if (e && (e.message === "expired" || e.message === "google timeout" || /^google /.test(e.message || ""))) throw e;
+    throw new Error("google network");
+  } finally { if (to) clearTimeout(to); }
 }
 /* Google Tasks — ressources natives du compte Google connecté, non dupliquées dans Supabase.
    L'API Tasks n'enregistre que la DATE (jamais une heure ni un rappel personnalisé). */
@@ -4482,13 +4528,24 @@ async function gTasksComplete(task) {
   await gTasksRefresh(true);
 }
 
-async function gFetch() {
-  if (G.busy || !(await gEnsure())) return;
+/* Les événements Google sont gardés en mémoire (LS « mz_gev ») : on ne les redemande qu'au bout de 10 min, sur « Actualiser »,
+   ou après un retour de connexion Google. Chaque chargement coûtait ~9 appels (liste des agendas, couleurs, un par agenda) :
+   en ouvrant l'appli plusieurs fois, Google refusait (quota par minute) et affichait « Google Agenda ne répond pas ». */
+const G_TTL = 10 * 60e3;
+async function gFetch(manual) {
+  const run = () => gFetchBody(manual);
+  if (gCtl) return gCtl.joinFetch(run);
+  return gFetchBody(manual);
+}
+async function gFetchBody(manual) {
   G.busy = true;
   try {
+    if (!(await gEnsure())) return;
+    if (!manual && G.backoffUntil && Date.now() < G.backoffUntil && G.ev.items.length) { softRender(); return; }
     const cl = await gApi("users/me/calendarList?minAccessRole=reader&maxResults=250");
     // colours chosen for a single event in Google (« Tomate », « Paon »…) override the calendar's colour
-    if (!G.palette) { try { const co = await gApi("colors"); G.palette = Object.fromEntries(Object.entries(co.event || {}).map(([k, v]) => [k, v.background])); } catch (_) { G.palette = {}; } }
+    if (!G.palette) G.palette = LS.get("mz_gpalette", null);
+    if (!G.palette || !Object.keys(G.palette).length) { try { const co = await gApi("colors"); G.palette = Object.fromEntries(Object.entries(co.event || {}).map(([k, v]) => [k, v.background])); LS.set("mz_gpalette", G.palette); } catch (_) { G.palette = {}; } }
     G.list = (cl.items || []).map(c => ({ id: c.id, name: c.summaryOverride || c.summary || c.id, color: c.backgroundColor || "#4C8DF6", primary: !!c.primary, accessRole: c.accessRole || "reader", on: !!c.selected || !!c.primary, defRem: (c.defaultReminders || []).filter(r => r.method === "popup").map(r => r.minutes) }));
     LS.set("mz_gcallist", G.list);
     if (!Array.isArray(G.cals) || !G.cals.length) {
@@ -4520,33 +4577,57 @@ async function gFetch() {
       } while (page);
     }
     G.ev = { at: Date.now(), items }; LS.set("mz_gev", G.ev);
-  } catch (e) { if (e.message !== "expired") toast("Google Agenda ne répond pas pour l'instant."); }
+    if (gCtl) gCtl.noteSuccess();
+  } catch (e) {
+    if (e.message === "google 403" || e.message === "google 429") G.backoffUntil = Date.now() + 120e3; // quota par minute : on réessaie dans 2 min
+    const early = e.message === "expired" || e.message === "google timeout" || e.message === "google network";
+    if (early && gRetryN < 4) {
+      gRetryN++;
+      clearTimeout(gRetryT);
+      gRetryT = setTimeout(() => gStart(false), Math.min(2500, 400 * gRetryN));
+      return;
+    }
+    const msg = gCtl ? gCtl.failMessage(e) : "Google Agenda ne répond pas pour l'instant.";
+    if (e.message !== "expired" && !G.ev.items.length) {
+      if (!gCtl || gCtl.shouldToast(msg)) {
+        if (gCtl) gCtl.recordToast(msg);
+        toast(msg);
+      }
+    }
+    else if (e.message !== "expired") console.warn("Google Agenda : mise à jour impossible, événements gardés en mémoire", e.message);
+  }
   finally { G.busy = false; softRender(); }
 }
-async function gRefresh(then) { if (await gEnsure()) gFetch(); else toast("Reconnectez Google Agenda depuis Ma famille."); }
+async function gRefresh(then) { if (await gEnsure()) gFetch(true); else toast("Reconnectez Google Agenda depuis Ma famille."); }
 let gRetryT = 0, gRetryN = 0, gStarted = false;
 function gStart(force) {
+  if (typeof cmDiagOutboundSuspended === "function" && cmDiagOutboundSuspended()) return;
   if (mode !== "cloud") return;
   if (!user) return;
+  if (!force && gCtl && gCtl.inflight) return;
   gEnsure().then(ok => {
       if (ok) {
       gRetryN = 0; gStarted = true;
-      if (force || G.after || !G.ev.at || Date.now() - G.ev.at > 60e3) gFetch();
+      if (force || G.after || !G.ev.at || Date.now() - G.ev.at > G_TTL) gFetch(false);
       else softRender();
-      if (typeof gTasksRefresh === "function" && GTASKS.enabled) gTasksRefresh(false);
-      gServer("reminders-status").then(st => { G.remindersStatus = st; if (view === "foyer") softRender(); }).catch(() => { G.remindersStatus = { schemaReady: false }; });
+      const side = !gCtl || gCtl.markSide();
+      if (side) {
+        if (typeof rScheduleGoogleMeals === "function") rScheduleGoogleMeals();
+        if (typeof gTasksRefresh === "function" && GTASKS.enabled) gTasksRefresh(false);
+        gServer("reminders-status").then(st => { G.remindersStatus = st; if (view === "foyer") softRender(); }).catch(() => { G.remindersStatus = { schemaReady: false }; });
+      }
       return;
     }
-    if (G.googleOff) { gRetryN = 0; gStarted = true; return; }
+    if (G.googleOff && !G.tokenWait) { gRetryN = 0; gStarted = true; return; }
     if (gRetryN >= 15) {
       if (document.visibilityState !== "visible") { gRetryN = 0; return; }
       clearTimeout(gRetryT);
-      gRetryT = setTimeout(() => { gRetryN = 0; gStart(true); }, 8000);
+      gRetryT = setTimeout(() => { gRetryN = 0; gStart(false); }, 8000);
       return;
     }
     gRetryN++;
     clearTimeout(gRetryT);
-    gRetryT = setTimeout(() => gStart(true), Math.min(2500, 280 * gRetryN));
+    gRetryT = setTimeout(() => gStart(false), Math.min(2500, 280 * gRetryN));
   }).catch(() => {});
 }
 // Calendrier › « Agendas affichés »: which Google calendars appear in the calendar (on this phone)
@@ -4649,7 +4730,7 @@ const gBoot = setInterval(() => {
   if (G.err && G.after) { toast(G.err === "cancelled" ? "Connexion Google annulée." : "Google n'a pas pu vous connecter : réessayez depuis Ma famille."); G.err = null; }
   if (G.after === "anniv-import") { G.after = null; gImportBdays(); }
   else if (G.after) { view = G.after; G.after = null; render(); }
-  gStart(true);
+  gStart(false);
 }, 300);
 window.addEventListener("pageshow", () => {
   if (mode === "cloud" && user && typeof gStart === "function") gStart(false);
@@ -4794,33 +4875,42 @@ document.addEventListener('DOMContentLoaded', function () {
     const carnet = nodes.find(n => n.matches('.cx-ultimate-actions'))?.querySelector('a[href]');
     // On déplace le bouton original du catalogue près de la saisie, sans dupliquer son action.
     const cataloguePanel = tail.find(n => n.querySelector('[data-act="catOpen"]'));
-    const catalogueButton = cataloguePanel?.querySelector('[data-act="catOpen"]')?.outerHTML || '<button type="button" class="btn block" data-act="catOpen">🛍️ Catalogue de produits</button>';
-    const catalogueAccess = '<div class="btns mz-shop-catalogue-access" style="margin-top:10px">' + catalogueButton + '</div>';
-    const hist = nodes.find(n => n.matches('.mz-shop-hist'));
+    const catalogueButton = '<button type="button" class="btn block mz-shop-cat-open" data-act="catOpen" data-v="fav">⭐ Catalogue et favoris</button>';
+    const catalogueAccess = '<div class="btns mz-shop-catalogue-access">' + catalogueButton + '</div>';
+    const tools = '<div class="mz-shop-inlineadd"><label class="mz-shop-label" for="cxIn">Saisir un article</label>' + form + catalogueAccess + '</div>';
+    const isHist = n => n && n.matches && n.matches('.mz-shop-hist');
+    const histHtml = join(nodes.filter(isHist));
+    const listTitle = nodes[h];
+    const listHtml = join(nodes.slice(h).filter(n => n !== listTitle && !isHist(n)));
+    const titleHtml = listTitle ? listTitle.outerHTML : '';
+    const optionsBody = join(opts) + join(tail.filter(n => n !== cataloguePanel && !undo.includes(n) && !isHist(n))) + join(undo);
 
     if (uxScreen === 'store') {
       return '<section class="mz-shop-screen mz-shop-store" aria-label="Courses en magasin">' +
         '<header class="mz-shop-store-header"><button type="button" data-act="mzShopBack" class="mz-shop-back">← Préparation</button>' +
         '<h2>En magasin</h2><p>' + bought + ' / ' + total + ' acheté' + (bought > 1 ? 's' : '') + ' · ' + left + ' à prendre</p></header>' +
         (progress ? progress.outerHTML : '') +
-        '<div class="mz-shop-inlineadd"><label class="mz-shop-label" for="cxIn">Saisir un article</label>' + form + catalogueAccess + '</div>' +
+        titleHtml + tools +
         '<label class="mz-shop-search"><span aria-hidden="true">⌕</span><input type="search" id="mzShopSearch" class="input" autocomplete="off" aria-label="Rechercher un article" placeholder="Rechercher dans les rayons" value="' + esc(query) + '"></label>' +
-        '<div class="mz-shop-store-list">' + join(nodes.slice(h)) + '</div>' +
+        '<div class="mz-shop-store-list">' + listHtml + '</div>' +
         (undo.length ? '<div class="mz-shop-undo">' + join(undo) + '</div>' : '') +
+        histHtml +
         '</section>';
     }
     return '<section class="mz-shop-screen mz-shop-prep" aria-label="Préparer les courses">' +
       '<div class="mz-shop-hero"><h2>Préparer mes courses</h2><p><strong>' + left + '</strong> à prendre · <strong>' + bought + '</strong> dans le panier · ' + days + ' jour' + (days > 1 ? 's' : '') + '</p>' +
-      '<div class="mz-shop-progress-track" role="progressbar" aria-label="Achats effectués" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><span style="width:' + pct + '%"></span></div>' +
-      '<div class="mz-shop-hero-actions"><button class="mz-shop-enter" type="button" data-act="mzShopEnter">🛒 En magasin <span>' + left + ' à prendre</span></button>' +
-      '<button type="button" class="mz-round-btn mz-round-btn--md mz-shop-addfab" data-act="catOpen" aria-label="Choisir un article dans le catalogue">' + I.plus + '</button></div></div>' +
-      (hist ? hist.outerHTML : '') +
-      '<div class="mz-shop-inlineadd"><label class="mz-shop-label" for="cxIn">Saisir un article</label>' + form + catalogueAccess + '</div>' +
+      '<div class="mz-shop-progress-track" role="progressbar" aria-label="Achats effectués" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><span style="width:' + pct + '%"></span></div></div>' +
+      titleHtml +
+      '<div class="mz-shop-sticky-enter"><button class="mz-shop-enter" type="button" data-act="mzShopEnter">🛒 En magasin <span>' + left + ' à prendre</span></button></div>' +
+      tools +
+      '<div class="mz-shop-prep-list">' + listHtml + '</div>' +
       '<details class="mz-shop-panel" id="mzShopDays"' + (daysOpen ? ' open' : '') + '><summary><span>Jours et repas</span><small>' + days + ' jour' + (days > 1 ? 's' : '') + ' sélectionné' + (days > 1 ? 's' : '') + '</small></summary>' +
-      '<div class="mz-shop-panel-content">' + join(nodes.slice(d, f)) + '</div></details>' +
-      '<details class="mz-shop-panel" id="mzShopOptions"' + (optionsOpen ? ' open' : '') + '><summary><span>Options et aide</span><small>Catalogue, recettes, réglages</small></summary><div class="mz-shop-panel-content">' +
+      '<div class="mz-shop-panel-content">' + join(nodes.slice(d, f).filter(n => !isHist(n))) + '</div></details>' +
+      '<details class="mz-shop-panel" id="mzShopOptions"' + (optionsOpen ? ' open' : '') + '><summary><span>Options et aide</span><small>Recettes, réglages</small></summary><div class="mz-shop-panel-content">' +
       (carnet ? '<div class="btns">' + carnet.outerHTML + '</div>' : '') +
-      join(opts) + join(tail.filter(n => n !== cataloguePanel && !undo.includes(n))) + join(undo) + '</div></details></section>';
+      optionsBody + '</div></details>' +
+      histHtml +
+      '</section>';
   };
 
   function filterStore() {
@@ -4840,10 +4930,19 @@ document.addEventListener('DOMContentLoaded', function () {
     });
   }
 
+  let lastMzHeaderH = '';
   const oldAfterRender = afterRender;
   afterRender = function () {
     if (typeof oldAfterRender === 'function') oldAfterRender();
     if (isShop()) filterStore();
+    const header = document.querySelector('header.top');
+    if (header) {
+      const h = String(header.offsetHeight);
+      if (h !== lastMzHeaderH) {
+        lastMzHeaderH = h;
+        document.documentElement.style.setProperty('--mz-header-h', h + 'px');
+      }
+    }
     const legacyUp = document.getElementById('cxUp');
     if (legacyUp && view === 'courses') legacyUp.hidden = true;
   };
@@ -4914,7 +5013,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const extras = D.extras.map(i => ({
       ref: "x:" + Number(i.ix) + ":" + normalize(i.t), kind: "extra",
       index: Number(i.ix), name: String(i.t || ""), qty: "",
-      category: typeof cxGuess === "function" ? cxGuess(String(i.t || ""), D.learn || {}) : "En plus",
+      category: typeof cxGuess === "function" ? cxGuess(String(i.t || ""), D.learn || {}) : "Divers",
       checked: !!i.on, from: []
     }));
     const order = Array.isArray(D.order) ? D.order.map(String).slice(0, 35) : [];
@@ -5082,7 +5181,7 @@ document.addEventListener("DOMContentLoaded", function () {
       '" aria-pressed="' + x.checked + '"><span class="mz-shop-offline-check" aria-hidden="true">' +
       (x.checked ? '✓' : '') + '</span><span class="mz-shop-offline-name"><strong>' +
       esc(x.name) + '</strong>' +
-      (x.from?.length ? '<small>Pour : ' + esc(x.from.join(" · ")) + '</small>' : '') +
+      (x.from?.length ? '<small>Pour : ' + esc(typeof shopFromJoin === "function" ? shopFromJoin(x.from) : x.from.map(f => typeof f === "string" ? f : (f.name || "")).join(" · ")) + '</small>' : '') +
       '</span><span class="mz-shop-offline-qty">' + esc(x.qty || "") + '</span></button>';
     const groups = categories.map(category => {
       const list = remaining.filter(i=>i.category===category);
@@ -5134,7 +5233,11 @@ document.addEventListener("DOMContentLoaded", function () {
   };
   function preferLocalShop() {
     if (state.manualOffline) return true;
-    if (!canNetwork()) return true;
+    if (!canNetwork()) {
+      // Carnet prêt : garder l’écran Courses (saisie → cm_shop_pending), pas la copie « mode magasin ».
+      if (typeof CK !== "undefined" && CK.ready && CK.shopLive) return false;
+      return true;
+    }
     // En ligne : liste du Carnet. La copie iPhone n’est plus affichée comme « hors ligne »
     // juste parce que l’iframe Carnet met plus de 2 s.
     return false;
@@ -5146,11 +5249,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (preferLocalShop()) return offlineView();
     const html = previousCourses();
     if (mode === "cloud" && CK.ready && isLinked()) scheduleCapture();
-    const confirmed = state.record && state.record.householdId === liveHouse() &&
-      !state.offlineError;
-    return (confirmed ? '<div class="mz-shop-saved-status">✓ Liste magasin conservée hors ligne sur cet iPhone ' +
-      '<button type="button" class="btn" data-mz-shop-offline="open">Voir la copie locale</button></div>' :
-      '<p class="mz-shop-saved-status">Préparation du mode magasin hors ligne après chargement du Carnet…</p>') + html;
+    return html;
   };
   document.addEventListener("click", async event => {
     const button = event.target.closest("[data-mz-shop-offline]");
@@ -5170,6 +5269,7 @@ document.addEventListener("DOMContentLoaded", function () {
     filterOffline();
   });
   async function syncPending() {
+    if (typeof cmDiagOutboundSuspended === "function" && cmDiagOutboundSuspended()) return;
     const rec = state.record, id = liveHouse();
     if (!rec || !entries().length || !canNetwork() || state.syncing || mode !== "cloud" ||
         !sb || !user || !S.hh?.carnet_user || id !== rec.householdId ||

@@ -48,7 +48,15 @@ function prKindLabel(c, from, to) {
 function prPeriodsText(c) {
   const ps = PR.ix.periods.get(c.id) || [];
   if (!ps.length) return "Aucune période d'accueil";
-  return ps.map(p => `${PR_KIND[p.kind]} ${p.end_day ? `du ${prD(p.start_day)} au ${prD(p.end_day)}` : `depuis le ${prD(p.start_day)}`}`).join(" · ");
+  return ps.map(p => `${PR_KIND[p.kind]} · arrivée ${prD(p.start_day)}${p.end_day ? ` · fin ${prD(p.end_day)}` : " · en cours"}`).join(" · ");
+}
+function prKindNow(c, d) {
+  const day = d || today();
+  const k = PRC.kindOn(PR.ix, c.id, day);
+  if (k) return k;
+  const ps = PR.ix.periods.get(c.id) || [];
+  const next = ps.find(p => p.start_day > day);
+  return next ? next.kind : "";
 }
 
 /* ---------- chargement (Supabase) ---------- */
@@ -149,7 +157,7 @@ const PR_TABS = [["cal", "Calendrier", '<rect x="3.5" y="5" width="17" height="1
 const prIco = p => `<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 
 VIEWS.presences = function () {
-  if (!prOn()) return `<div class="empty"><strong>Réservé au foyer connecté.</strong>Les présences des enfants sont enregistrées dans votre foyer Maisonnée (pas en mode démo).</div>`;
+  if (!prOn()) return `<div class="empty"><strong>Présences des enfants</strong><p>Le calendrier, les trajets et les relevés s’affichent une fois le foyer connecté. La démo ne simule pas les enfants.</p><button type="button" class="btn primary" data-act="go" data-v="foyer">Ouvrir Ma famille</button></div>`;
   if (!PR.data && !PR.need && !PR.loadErr) { prLoad(); return `<p class="muted" style="margin-top:20px">Chargement des présences…</p>`; }
   if (PR.need) return `<div class="empty"><strong>Encore une étape.</strong>Collez le script <b>supabase/migrations/0015_presences.sql</b> dans Supabase › SQL Editor (comme les précédents), puis rouvrez cette page.</div>`;
   if (!PR.data) return `<div class="empty"><strong>Présences indisponibles pour l'instant.</strong>${esc(PR.loadErr)}<br><button class="btn" data-act="prReload">Réessayer</button></div>`;
@@ -180,12 +188,12 @@ function prAmbBar() {
 function prSym(st) { return st === "present" ? "✓" : st === "absent" ? "✕" : "–"; }
 function prCalTab() {
   const [from, to] = prRange(), ix = PR.ix, td = today();
-  const kids = PRC.childrenFor(ix, from, to);
+  const kids = PRC.childrenFor(ix, from, to).filter(c => !c.archived);
   const title = PR.wide === "week" ? `Sem. du ${+from.slice(8)} ${PR_MC[+from.slice(5, 7) - 1]}` : `${cap(PR_MOIS[PR.m - 1])} ${PR.y}`;
   const days = [...PRC.eachDay(from, to)];
   let table;
-  if (!PR.data.children.length) table = `<div class="pr-empty"><b>Aucun enfant enregistré.</b><span>Ajoutez les enfants accueillis : leurs présences seront calculées depuis Google Agenda.</span><button class="pr-act orange sm" data-act="prKidNew">+ Ajouter un enfant</button></div>`;
-  else if (!kids.length) table = `<div class="pr-empty"><b>Aucun accueil sur cette période.</b></div>`;
+  if (!PR.data.children.length) table = `<div class="pr-empty"><b>Aucun enfant enregistré.</b><span>Ajoutez un enfant : date d'arrivée, et date de fin le jour du départ.</span><button class="pr-act orange sm" data-act="prKidNew">+ Ajouter un enfant</button></div>`;
+  else if (!kids.length) table = `<div class="pr-empty"><b>Aucun accueil sur cette période.</b><span>Les enfants hors dates n'apparaissent pas ce mois-ci.</span><button class="pr-act orange sm" data-act="prKidNew">+ Ajouter un enfant</button></div>`;
   else {
     const head = `<tr><th class="pr-name" scope="col">Enfant</th>${days.map(d => { const w = PRC.dow(d); return `<th scope="col" class="${w >= 5 ? "we" : ""}${d === td ? " td" : ""}"><span>${PR_J[w]}</span><b>${+d.slice(8)}</b></th>`; }).join("")}<th class="pr-tot" scope="col">Total</th></tr>`;
     const rows = kids.map(c => {
@@ -196,7 +204,7 @@ function prCalTab() {
         if (s.st === "present") pres++; if (s.st !== "none") placed++;
         return `<td><button class="pr-c ${s.st}${d > td ? " fut" : ""}${s.manual ? " man" : ""}${s.unsure ? " uns" : ""}${s.kind === "relais" && s.st === "present" ? " rel" : ""}" data-act="prDay" data-c="${c.id}" data-d="${d}" aria-label="${esc(c.first_name)}, ${esc(prDL(d))} : ${PR_ST[s.st]}${s.manual ? ", corrigé" : ""}${s.unsure ? ", à vérifier" : ""}">${prSym(s.st)}</button></td>`;
       }).join("");
-      return `<tr><th class="pr-name" scope="row"><button class="pr-kid" data-act="prKid" data-v="${c.id}"><span class="pr-av ${k}">${esc(initial(c.first_name))}</span><span class="pr-kn"><b>${esc(c.first_name)}</b>${k ? `<i class="pr-badge ${k}">${PR_KIND[k]}</i>` : ""}${c.archived ? `<i class="pr-badge arch">Archivé</i>` : ""}</span></button></th>${cells}<td class="pr-tot"><b>${pres}</b>/${placed}</td></tr>`;
+      return `<tr><th class="pr-name" scope="row"><button class="pr-kid" data-act="prKid" data-v="${c.id}" aria-label="Modifier ${esc(c.first_name)}"><span class="pr-av ${k}">${esc(initial(c.first_name))}</span><span class="pr-kn"><b>${esc(c.first_name)}</b>${k ? `<i class="pr-badge ${k}">${PR_KIND[k]}</i>` : ""}<i class="pr-edit">Modifier</i></span></button></th>${cells}<td class="pr-tot"><b>${pres}</b>/${placed}</td></tr>`;
     }).join("");
     table = `<div class="pr-scroll" id="prScroll"><table class="pr-grid ${PR.wide}"><thead>${head}</thead><tbody>${rows}</tbody></table></div>
       <div class="pr-legend"><span><i class="pr-c present">✓</i>Présent</span><span><i class="pr-c absent">✕</i>Absent</span><span><i class="pr-c none">–</i>Pas d'accueil</span><span><i class="pr-dotk permanent"></i>Accueil permanent</span><span><i class="pr-dotk relais"></i>Accueil relais</span><span><i class="pr-c present man sm"></i>Corrigé à la main</span><span><i class="pr-c present uns sm"></i>À vérifier</span>${to > td ? `<span><i class="pr-c present fut sm"></i>À venir (prévision)</span>` : ""}</div>`;
@@ -207,17 +215,19 @@ function prCalTab() {
         <button class="pr-arrow" data-act="prNav" data-v="1" aria-label="${PR.wide === "week" ? "Semaine" : "Mois"} suivant">›</button></div>
       <div class="pr-sub"><div class="pr-seg" role="group" aria-label="Affichage"><button data-act="prWide" data-v="month" aria-pressed="${PR.wide === "month"}">Mois</button><button data-act="prWide" data-v="week" aria-pressed="${PR.wide === "week"}">Semaine</button></div>
         ${(PR.wide === "month" ? !td.startsWith(`${PR.y}-${pad(PR.m)}`) : PR.wk !== mondayOf(td)) ? `<button class="linkbtn" data-act="prNow">Revenir à aujourd'hui</button>` : ""}</div>
+      <p class="muted small pr-hint">Touchez un prénom pour modifier les dates, ou pour retirer l'enfant.</p>
       ${table}
+      <button class="pr-act orange pr-addkid" data-act="prKidNew">+ Ajouter un enfant</button>
     </section>
     ${PR.data.children.length ? prMonthBilan() : ""}
     <div class="pr-actions">
       <button class="pr-act violet" data-act="prExport" data-v="pdf">${prIco(PR_TABS[2][2])}<span>Générer le relevé<small>(PDF)</small></span></button>
       <button class="pr-act blue" data-act="prExport" data-v="xlsx">${prIco('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 6 20V4a.5.5 0 0 1 .5-.5z"/><path d="M9 11l5 6M14 11l-5 6"/>')}<span>Exporter<small>(Excel)</small></span></button>
-      <button class="pr-act orange" data-act="prTab" data-v="stats">${prIco(PR_TABS[0][2])}<span>Bilan annuel</span></button>
+      <button class="pr-act orange" data-act="prTab" data-v="kids">${prIco(PR_TABS[4][2])}<span>Gérer les enfants<small>Arrivée, fin, relais</small></span></button>
     </div>`;
 }
 function prMonthBilan() {
-  const [from, end] = prMonth(), td = today(), fut = from > td, to = fut || end <= td ? end : td, kids = PRC.childrenFor(PR.ix, from, end);
+  const [from, end] = prMonth(), td = today(), fut = from > td, to = fut || end <= td ? end : td, kids = PRC.childrenFor(PR.ix, from, end).filter(c => !c.archived);
   let P = 0, D = 0, A = 0;
   const rows = kids.map(c => {
     const s = PRC.stats(PR.ix, c.id, from, to), k = prKindLabel(c, from, to);
@@ -280,14 +290,34 @@ function prExportTab() {
 /* ----- enfants et réglages ----- */
 function prKidsTab() {
   const all = PR.data.children, act = all.filter(c => !c.archived), arc = all.filter(c => c.archived), td = today();
-  const row = c => { const k = PRC.kindOn(PR.ix, c.id, td) || prKindLabel(c, "0000-01-01", "9999-12-31"); return `<button class="pr-krow" data-act="prKid" data-v="${c.id}"><span class="pr-av ${k}">${esc(initial(c.first_name))}</span><span class="pr-kn"><b>${esc(prName(c))}</b><small>${esc(prPeriodsText(c))}${c.aliases && c.aliases.length ? " · aussi « " + esc(c.aliases.join(" », « ")) + " »" : ""}</small></span>${k ? `<i class="pr-badge ${k}">${PR_KIND[k]}</i>` : ""}</button>`; };
+  const perm = act.filter(c => prKindNow(c, td) === "permanent");
+  const rel = act.filter(c => prKindNow(c, td) === "relais");
+  const ended = act.filter(c => {
+    const ps = PR.ix.periods.get(c.id) || [];
+    return !prKindNow(c, td) && ps.some(p => p.end_day && p.end_day < td);
+  });
+  const row = c => { const k = prKindNow(c, td); return `<div class="pr-kcard">
+      <button class="pr-krow" data-act="prKid" data-v="${c.id}"><span class="pr-av ${k}">${esc(initial(c.first_name))}</span><span class="pr-kn"><b>${esc(prName(c))}</b><small>${esc(prPeriodsText(c))}${c.aliases && c.aliases.length ? " · aussi « " + esc(c.aliases.join(" », « ")) + " »" : ""}</small></span>${k ? `<i class="pr-badge ${k}">${PR_KIND[k]}</i>` : ""}</button>
+      ${c.archived ? `<div class="pr-kacts"><button type="button" class="btn small" data-act="prArchive" data-v="0" data-c="${c.id}">Réactiver</button></div>` : `<div class="pr-kacts">
+        <button type="button" class="btn small" data-act="prKid" data-v="${c.id}">Modifier</button>
+        <button type="button" class="btn small" data-act="prEndKid" data-c="${c.id}">Fin aujourd'hui</button>
+        <button type="button" class="btn small danger" data-act="prArchive" data-v="1" data-c="${c.id}">Retirer</button>
+      </div>`}
+    </div>`; };
+  const block = (title, list, empty) => `<h3 class="pr-h3">${title}</h3><div class="pr-klist">${list.map(row).join("") || `<p class="muted small">${empty}</p>`}</div>`;
   const cals = prSet().cals || [], W = prWords(), names = id => (G.list.find(c => c.id === id) || {}).name || id;
   const wl = (k, list) => `<div class="pr-words">${list.map((w, i) => `<span class="pr-word">${esc(w)}<button data-act="prWordDel" data-k="${k}" data-i="${i}" aria-label="Retirer ${esc(w)}">✕</button></span>`).join("")}</div>
     <form data-form="prWord" data-k="${k}" class="inline" autocomplete="off"><input class="input" name="w" maxlength="40" placeholder="${k === "abs" ? "ex. WE papa, chez mamie" : "ex. accueil, arrivée"}" aria-label="Nouveau mot"><button class="btn" type="submit">Ajouter</button></form>`;
   return `<section class="pr-panel">
-      <h2 class="pr-h">${prIco(PR_TABS[3][2])}Gestion des enfants</h2>
-      <div class="pr-klist">${act.map(row).join("") || `<p class="muted small">Aucun enfant enregistré.</p>`}</div>
-      <button class="pr-act orange sm" data-act="prKidNew">+ Ajouter un enfant</button>
+      <h2 class="pr-h">${prIco(PR_TABS[4][2])}Gestion des enfants</h2>
+      <p class="muted small">Chaque enfant a une <b>date d'arrivée</b> et, le jour du départ, une <b>date de fin</b>. Un permanent est présent tous les jours entre les deux, sauf absence dans l'agenda. Un relais n'apparaît que les jours avec un événement.</p>
+      <div class="pr-actions two">
+        <button class="pr-act orange" data-act="prKidNew" data-v="permanent">+ Permanent<small>Arrivée et fin</small></button>
+        <button class="pr-act blue" data-act="prKidNew" data-v="relais">+ Relais<small>Jours d'agenda</small></button>
+      </div>
+      ${block("Accueil permanent", perm, "Aucun enfant en accueil permanent.")}
+      ${block("Accueil relais", rel, "Aucun enfant en relais.")}
+      ${ended.length ? block("Accueil terminé", ended, "") + `<p class="muted small">La date de fin est passée : ils n'apparaissent plus sur le calendrier en cours. Archivez-les pour les retirer de cette liste, l'historique reste.</p>` : ""}
       ${arc.length ? `<details class="pr-arch"><summary>Enfants archivés (${arc.length})</summary><div class="pr-klist">${arc.map(row).join("")}</div><p class="muted small">Leur historique reste dans les calendriers, bilans et relevés.</p></details>` : ""}
     </section>
     <section class="pr-panel">
@@ -378,28 +408,30 @@ function prCalsSheet() {
 function prKidSheet(id, draft) {
   const c = id ? prChild(id) : null;
   const d = draft || { first_name: c ? c.first_name : "", last_name: c ? c.last_name : "", aliases: c ? (c.aliases || []).join(", ") : "",
-    periods: c ? (PR.ix.periods.get(c.id) || []).map(p => ({ kind: p.kind, start_day: p.start_day, end_day: p.end_day || "" })) : [{ kind: "relais", start_day: today(), end_day: "" }] };
+    periods: c ? (PR.ix.periods.get(c.id) || []).map(p => ({ kind: p.kind, start_day: p.start_day, end_day: p.end_day || "" })) : [{ kind: "permanent", start_day: today(), end_day: "" }] };
   const per = d.periods.map((p, i) => `<div class="pr-per">
       <div class="seg" role="group" aria-label="Type d'accueil">${["permanent", "relais"].map(k => `<button type="button" data-chip="kind${i}" data-v="${k}" aria-pressed="${p.kind === k}">${k === "permanent" ? "Permanent" : "Relais"}</button>`).join("")}</div>
-      <div class="inline"><label class="field"><span class="label">Du</span><input class="input" type="date" name="start${i}" value="${esc(p.start_day)}" required></label><label class="field"><span class="label">Au (facultatif)</span><input class="input" type="date" name="end${i}" value="${esc(p.end_day || "")}"></label></div>
+      <div class="inline"><label class="field"><span class="label">Date d'arrivée</span><input class="input" type="date" name="start${i}" value="${esc(p.start_day)}" required></label><label class="field"><span class="label">Date de fin</span><input class="input" type="date" name="end${i}" value="${esc(p.end_day || "")}"></label></div>
+      <p class="muted small pr-per-hint">${p.kind === "permanent" ? "Présent chaque jour à partir de l'arrivée. Laissez la fin vide tant que l'accueil continue ; le jour du départ, remplissez-la." : "Présent seulement les jours avec un événement d'agenda, entre l'arrivée et la fin."}</p>
       ${d.periods.length > 1 ? `<button type="button" class="linkbtn small danger" data-act="prPerDel" data-i="${i}">Retirer cette période</button>` : ""}</div>`).join("");
-  openSheet(c ? prName(c) : "Ajouter un enfant", `<form data-form="prKid" autocomplete="off">
+  openSheet(c ? "Modifier " + prName(c) : (d.periods[0] && d.periods[0].kind === "relais" ? "Ajouter un relais" : "Ajouter un accueil permanent"), `<form data-form="prKid" autocomplete="off">
     <div class="inline"><label class="field"><span class="label">Prénom</span><input class="input" name="first_name" maxlength="40" required value="${esc(d.first_name)}"></label>
       <label class="field"><span class="label">Nom (facultatif)</span><input class="input" name="last_name" maxlength="60" value="${esc(d.last_name)}"></label></div>
     <label class="field"><span class="label">Autres écritures dans l'agenda (facultatif)</span><input class="input" name="aliases" maxlength="200" placeholder="ex. Matheo, Mat" value="${esc(d.aliases)}"></label>
     <p class="group-h">Périodes d'accueil</p>
-    <p class="muted small" style="margin-top:-4px">Un enfant qui passe de relais à permanent a deux périodes : les anciennes gardent leur règle de calcul.</p>
+    <p class="muted small" style="margin-top:-4px">Pour passer de relais à permanent (ou l'inverse), ajoutez une période : l'ancienne se termine la veille, et chaque jour garde sa règle.</p>
     ${per}
-    <div class="btns"><button type="button" class="btn small" data-act="prPerAdd">+ Changement de type d'accueil</button></div>
-    <div class="sheet-sticky btns"><button class="btn primary block" type="submit">Enregistrer</button></div>
-    ${c ? `<div class="btns">${c.archived ? `<button type="button" class="btn" data-act="prArchive" data-v="0">Réactiver ${esc(c.first_name)}</button>` : `<button type="button" class="btn" data-act="prArchive" data-v="1">Archiver (départ définitif)</button>`}</div>
-      <p class="muted small">Archiver garde tout l'historique : calendriers, bilans et relevés des années passées restent consultables.</p>` : ""}
+    <div class="btns"><button type="button" class="btn small" data-act="prPerAdd">+ Autre période (changement d'accueil)</button></div>
+    <div class="sheet-sticky btns"><button class="btn primary block" type="submit">${c ? "Enregistrer les modifications" : "Ajouter l'enfant"}</button></div>
+    ${c ? `<div class="btns">${c.archived ? `<button type="button" class="btn" data-act="prArchive" data-v="0" data-c="${c.id}">Réactiver ${esc(c.first_name)}</button>` : `<button type="button" class="btn" data-act="prEndKid" data-c="${c.id}">Mettre fin à l'accueil aujourd'hui</button>
+      <button type="button" class="btn danger" data-act="prArchive" data-v="1" data-c="${c.id}">Retirer ${esc(c.first_name)} de la liste</button>`}</div>
+      <p class="muted small">Modifier le prénom ou les dates, puis enregistrer. « Fin aujourd'hui » arrête l'accueil. « Retirer » range la fiche : l'historique reste dans les relevés.</p>` : ""}
   </form>`, { prKid: id || null });
 }
 function prKidDraft() {
   const f = $("#sheetIn form[data-form=prKid]"); if (!f) return null;
   const fd = new FormData(f), n = f.querySelectorAll(".pr-per").length, periods = [];
-  for (let i = 0; i < n; i++) periods.push({ kind: chipVal(f, "kind" + i) || "relais", start_day: fd.get("start" + i) || "", end_day: fd.get("end" + i) || "" });
+  for (let i = 0; i < n; i++) periods.push({ kind: chipVal(f, "kind" + i) || "permanent", start_day: fd.get("start" + i) || "", end_day: fd.get("end" + i) || "" });
   return { first_name: (fd.get("first_name") || "").trim(), last_name: (fd.get("last_name") || "").trim(), aliases: fd.get("aliases") || "", periods };
 }
 
@@ -453,14 +485,39 @@ async function prSaveKid(id, d) {
   if (namesChanged) prResync();
   return true;
 }
+async function prEndKid(cid) {
+  const c = prChild(cid); if (!c) return;
+  const day = today();
+  const open = PR.data.periods.filter(p => p.child_id === cid && (!p.end_day || p.end_day > day));
+  if (!open.length) { toast(`${c.first_name} n'a plus d'accueil en cours.`); return; }
+  if (!confirm(`Mettre fin à l'accueil de ${c.first_name} aujourd'hui (${prD(day)}) ?`)) return;
+  for (const p of open) {
+    const end = day < p.start_day ? p.start_day : day;
+    const { error } = await sb.from("child_periods").update({ end_day: end }).eq("id", p.id).eq("household_id", S.hh.id);
+    if (error) { toast("Date de fin non enregistrée : " + error.message); return; }
+    p.end_day = end;
+  }
+  prIx(); closeSheet(); render();
+  toast(`Accueil de ${c.first_name} terminé le ${prD(day)}.`);
+}
 async function prArchive(cid, on) {
+  const c = prChild(cid); if (!c) return;
+  if (on && !confirm(`Retirer ${c.first_name} de la liste ? L'historique (calendriers passés, bilans, relevés) est conservé.`)) return;
   const { error } = await sb.from("children").update({ archived: on }).eq("id", cid).eq("household_id", S.hh.id);
   if (error) { toast(error.message); return; }
-  const c = prChild(cid); c.archived = on;
-  // un départ ferme la période en cours (si elle n'a pas de fin)
-  if (on) { const open = PR.data.periods.filter(p => p.child_id === cid && !p.end_day); for (const p of open) { const end = today() < p.start_day ? p.start_day : today(); await sb.from("child_periods").update({ end_day: end }).eq("id", p.id).eq("household_id", S.hh.id); p.end_day = end; } }
+  c.archived = on;
+  if (on) {
+    const day = today();
+    const open = PR.data.periods.filter(p => p.child_id === cid && !p.end_day);
+    for (const p of open) {
+      const end = day < p.start_day ? p.start_day : day;
+      const r = await sb.from("child_periods").update({ end_day: end }).eq("id", p.id).eq("household_id", S.hh.id);
+      if (r.error) { toast(r.error.message); return; }
+      p.end_day = end;
+    }
+  }
   prIx(); closeSheet(); render();
-  toast(on ? `${c.first_name} archivé : son historique est conservé.` : `${c.first_name} est de nouveau actif.`);
+  toast(on ? `${c.first_name} retiré de la liste. L'historique est conservé.` : `${c.first_name} est de nouveau actif.`);
 }
 
 document.addEventListener("click", async e => {
@@ -498,10 +555,11 @@ document.addEventListener("click", async e => {
       pending = true; break;
     }
     case "prKid": prKidSheet(v); break;
-    case "prKidNew": prKidSheet(null); break;
+    case "prKidNew": prKidSheet(null, { first_name: "", last_name: "", aliases: "", periods: [{ kind: v === "relais" ? "relais" : "permanent", start_day: today(), end_day: "" }] }); break;
     case "prPerAdd": { const d = prKidDraft(), last = d.periods[d.periods.length - 1]; d.periods.push({ kind: last && last.kind === "relais" ? "permanent" : "relais", start_day: today(), end_day: "" }); prKidSheet(sheetCtx.prKid, d); break; }
     case "prPerDel": { const d = prKidDraft(); d.periods.splice(+b.dataset.i, 1); prKidSheet(sheetCtx.prKid, d); break; }
-    case "prArchive": { const id = sheetCtx && sheetCtx.prKid; if (id) await prArchive(id, v === "1"); break; }
+    case "prEndKid": { const id = b.dataset.c || (sheetCtx && sheetCtx.prKid); if (id) await prEndKid(id); break; }
+    case "prArchive": { const id = b.dataset.c || (sheetCtx && sheetCtx.prKid); if (id) await prArchive(id, v === "1"); break; }
     case "prWordDel": { const W = prWords(), k = b.dataset.k, list = W[k].slice(); list.splice(+b.dataset.i, 1); await prSaveSet({ [k]: list }); render(); prResync(); break; }
     case "prWordsReset": { const s = { ...prSet() }; delete s.abs; delete s.rel; S.hh.presence_settings = s; await prSaveSet({}); render(); prResync(); break; }
     case "prExport": prExportSheet(v, b.dataset.y ? +b.dataset.y : null); break;

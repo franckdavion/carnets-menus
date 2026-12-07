@@ -18,9 +18,10 @@
 d.setAttribute("data-pal",g("cm_pal","sauge"));d.setAttribute("data-font",g("cm_font","carnet"));d.setAttribute("data-dark",g("cm_dark","auto"));d.setAttribute("data-depth",g("cm_depth","plat"));}catch(e){}})();</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Young+Serif&family=Instrument+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=Caveat:wght@600;700&family=Abril+Fatface&display=swap">
-<link rel="stylesheet" href="carnet.css?v=20261116-move">
+<link rel="stylesheet" href="carnet.css?v=20261201-shopux">
 
 </head><body>
+<div id="copyWarn" hidden style="position:sticky;top:0;z-index:9998;background:#7a4a12;color:#fff;text-align:center;padding:8px 12px;font-size:14px">Le Carnet est aussi ouvert ailleurs. Fermez l’autre onglet pour ne pas écraser les menus.</div>
 <div id="demoRepasBanner" hidden style="position:sticky;top:0;z-index:9999;background:#3d5a45;color:#fff;text-align:center;padding:8px 12px;font-size:14px">Mode démo · données fictives · synchronisation cloud désactivée · vos vrais menus ne sont pas touchés</div>
 <script>try{if(new URLSearchParams(location.search).get("demo")==="repas"||sessionStorage.getItem("cm_demo_repas")==="1"){document.getElementById("demoRepasBanner").hidden=false;}}catch(e){}</script>
 <div class="wrap">
@@ -89,7 +90,6 @@ d.setAttribute("data-pal",g("cm_pal","sauge"));d.setAttribute("data-font",g("cm_
     </div>
     <div class="set-sec">Données</div>
     <div class="set-list">
-      <button class="set-row" data-act="openSync" id="rowSync"><span class="si">🔄</span><span class="st"><b>Partage entre téléphones</b><small><span class="sync-chip" id="syncChip" data-state="off">Synchro désactivée</span></small></span><span class="chev">›</span></button>
       <button class="set-row" data-act="backup"><span class="si">💾</span><span class="st"><b>Sauvegarder</b><small>créer un fichier de secours de tout le carnet</small></span><span class="chev">›</span></button>
       <button class="set-row" data-act="openAcct"><span class="si">👤</span><span class="st"><b>Mon compte</b><small id="setAcct">connexion, base de recettes commune</small></span><span class="chev">›</span></button>
       <button class="set-row" data-act="openShare"><span class="si">👨‍👩‍👧</span><span class="st"><b>Carnet partagé</b><small>partager mes recettes avec la famille</small></span><span class="chev">›</span></button>
@@ -142,8 +142,8 @@ d.setAttribute("data-pal",g("cm_pal","sauge"));d.setAttribute("data-font",g("cm_
         <a class="btn" id="go-750g" href="https://www.750g.com" target="_blank" rel="noopener">750g</a>
         <a class="btn" id="go-jow" href="https://jow.fr" target="_blank" rel="noopener">Jow</a>
       </div>
-      <p class="muted" style="font-size:13px;margin:0">Sur une recette qui vous plaît : Partager → Copier le lien, puis collez-le ici. Vous pouvez coller plusieurs liens d'un coup.</p>
-      <textarea id="linksIn" class="search" rows="3" placeholder="Collez un ou plusieurs liens de recettes"></textarea>
+      <p class="muted" style="font-size:13px;margin:0">Sur une recette qui vous plaît : Partager → Copier le lien, puis collez-le ici. Si le lien ne passe pas, collez le texte de la recette (titre, ingrédients, étapes).</p>
+      <textarea id="linksIn" class="search" rows="3" placeholder="Lien https://… ou texte de la recette"></textarea>
       <button class="btn primary" type="submit" style="align-self:flex-start">Importer dans le carnet</button>
       <div id="importStatus" class="muted" style="font-size:13px"></div>
     </form>
@@ -218,38 +218,6 @@ d.setAttribute("data-pal",g("cm_pal","sauge"));d.setAttribute("data-font",g("cm_
     <div class="err" id="f-err"></div>
     <div class="row" id="f-delRow" hidden><button type="button" class="btn danger" data-act="fDel">🗑️ Supprimer cette recette</button></div>
     <div class="add-foot"><button class="btn primary" type="submit" id="f-save">Enregistrer la recette</button></div>
-  </form>
-</div>
-
-<div class="sheet" id="syncSheet" hidden>
-  <form class="sheet-in" id="syncForm" novalidate>
-    <div class="row" style="justify-content:space-between"><h2>Partage entre téléphones</h2><button type="button" class="btn ghost" data-act="closeSync">Fermer</button></div>
-    <p style="margin:0">Recettes, menu et liste de courses sont enregistrés dans le fichier <code>carnet.json</code> d'un dépôt GitHub privé. Chaque téléphone connecté au même dépôt voit les mêmes données.</p>
-    <label class="field"><span class="label">Dépôt GitHub</span><input id="s-repo" placeholder="nom/carnet-donnees" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-    <label class="field"><span class="label">Clé d'accès</span><input id="s-token" type="password" placeholder="github_pat_…" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-    <label class="field admin-only"><span class="label">Dépôt du site, pour l'agenda (facultatif)</span><input id="s-site" placeholder="franckdavion/carnets-menus" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-    <div id="icsUrlBox" class="field admin-only"></div>
-    <p class="muted" id="icsStatus" style="font-size:13px;margin:0"></p>
-    <p class="muted" id="gStatus" style="font-size:13px;margin:0"></p>
-    <div class="err" id="s-err"></div>
-    <div class="row">
-      <button class="btn primary" type="submit">Connecter</button>
-      <button type="button" class="btn" data-act="syncNow" id="s-now" hidden>Synchroniser maintenant</button>
-      <button type="button" class="btn danger" data-act="syncOff" id="s-off" hidden>Déconnecter ce téléphone</button>
-    </div>
-    <p class="note" id="syncStatus" style="margin:0">Synchro désactivée</p>
-    <details>
-      <summary style="font-weight:600;cursor:pointer">Comment obtenir la clé d'accès</summary>
-      <ol class="steps" style="margin-top:8px">
-        <li>Sur github.com, créez un dépôt <strong>privé</strong>, par exemple <code>carnet-donnees</code>.</li>
-        <li>Photo de profil → Settings → Developer settings → Personal access tokens → <strong>Fine-grained tokens</strong> → Generate new token.</li>
-        <li>Repository access : <strong>Only select repositories</strong>, choisissez <code>carnet-donnees</code>.</li>
-        <li>Permissions → Repository permissions → <strong>Contents : Read and write</strong>.</li>
-        <li>Choisissez la durée la plus longue, générez, puis copiez la clé et collez-la ici.</li>
-        <li>Sur le téléphone de votre femme, entrez le même dépôt et la même clé.</li>
-      </ol>
-      <p class="muted" style="font-size:13px;margin:6px 0 0">La clé reste enregistrée sur ce téléphone uniquement et ne donne accès qu'à ce dépôt.</p>
-    </details>
   </form>
 </div>
 
@@ -586,19 +554,24 @@ Préparation :
 <!-- Pont avec Maisonnée (repas et courses synchronisés, bouton de retour) -->
 <script src="ingredient-arts.js"></script>
 <script src="ingredient-emojis.js"></script>
-<script src="carnet-calc.js?v=20261116-move"></script>
-<script src="carnet-base.js?v=20261116-move"></script>
-<script src="carnet-github.js?v=20261107-repas-google"></script>
-<script src="carnet-semaine.js?v=20261116-move"></script>
-<script src="carnet-courses.js"></script>
+<script src="carnet-outils.js?v=20261129a"></script>
+<script src="carnet-calc.js?v=20261206prod49prep"></script>
+<script src="maison/cloud-first.js?v=20261130-cloud1"></script>
+<script src="carnet-ledger.js?v=20261206prod49prep"></script>
+<script src="carnet-base.js?v=20261206e41compat1"></script>
+<script src="carnet-agenda.js?v=20261127-tabs"></script>
+<script src="carnet-semaine.js?v=20261201-e2e5"></script>
+<script src="carnet-courses.js?v=20261205lot2"></script>
 <script src="carnet-photos.js?v=20261112-photos"></script>
-<script src="carnet-repas.js?v=20261116-move"></script>
-<script src="carnet-move.js?v=20261116-move"></script>
-<script src="carnet-partage.js?v=20261116-meals"></script>
-<script src="carnet-cloud.js?v=20261116-meals"></script>
+<script src="carnet-repas.js?v=20261201gi"></script>
+<script src="carnet-move.js?v=20261120-ux"></script>
+<script src="carnet-etapes.js?v=20261207e3"></script><script src="carnet-partage.js?v=20261207e3"></script>
+<script src="carnet-copy-watch.js?v=20261130-copy"></script>
+<script src="carnet-cloud.js?v=20261207doublons"></script>
 <script src="maison/shared-constants.js"></script>
-<script src="maison/meals-project.js?v=20261116"></script>
-<script src="maison/pont.js?v=20261116-meals"></script>
+<script src="maison/ing-evt.js?v=20261205prod44"></script>
+<script src="maison/meals-project.js?v=20261205prod44"></script>
+<script src="maison/pont.js?v=20261206e41compat1"></script>
 
 <script defer src="navigation-retour.js"></script>
 </body></html>

@@ -213,8 +213,32 @@
     $("#moveSheet .sheet-in").scrollTop = 0;
   }
 
+  function tryMealRelocation(opts) {
+    const snap = JSON.parse(JSON.stringify({ weeks: menu.weeks, bought: menu.bought, checked: menu.checked, checkedQty: menu.checkedQty }));
+    const beforeShop = typeof shopping === "function" ? shopping(true).map(i => [i.key, i.q]) : [];
+    const core = applyMealRelocation(opts);
+    if (core.needChoice || !core.ok) return Object.assign({ shopOk: true, snap }, core);
+    const afterShop = typeof shopping === "function" ? shopping(true).map(i => [i.key, i.q]) : [];
+    const shopOk = JSON.stringify(beforeShop) === JSON.stringify(afterShop);
+    if (!shopOk && (opts.mode === "move" || opts.mode === "swap")) {
+      menu.weeks = snap.weeks; menu.bought = snap.bought; menu.checked = snap.checked; menu.checkedQty = snap.checkedQty;
+      return { ok: false, code: "shop", shopOk: false, snap };
+    }
+    return Object.assign({ shopOk: true, snap }, core);
+  }
+  function restoreMealSnap(snap) {
+    if (!snap) return false;
+    if (snap.weeks) menu.weeks = snap.weeks;
+    if ("bought" in snap) menu.bought = snap.bought;
+    if ("checked" in snap) menu.checked = snap.checked;
+    if ("checkedQty" in snap) menu.checkedQty = snap.checkedQty;
+    return true;
+  }
+
   window.openMealMove = openMealMove;
   window.applyMealRelocation = applyMealRelocation;
+  window.tryMealRelocation = tryMealRelocation;
+  window.restoreMealSnap = restoreMealSnap;
   window.dayPlanningOn = dayPlanningOn;
   window.getMealSlot = getMealSlot;
   window.planningTitle = planningTitle;

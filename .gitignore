@@ -6,6 +6,19 @@ inbox/
 photos/
 node_modules/
 maison/supabase/.temp/
+.supabase/
 .vercel
 .env*
+.env.*
+*.pem
+*.key
+credentials.json
+**/database-url
 .claude/
+# Archives et travaux locaux (ne pas publier)
+_BACKUP-*/
+_RESTORE-*/
+_consolidation-phase2-*/
+.p0-reload-*/
+**/.temp/
+**/auth-export*.json
