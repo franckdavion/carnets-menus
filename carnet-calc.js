@@ -491,9 +491,13 @@
   const RECIPE_PHOTO_BUCKET = "recipe-photos";
   function recipeDataPhotoPath(id) { return "photos/r-" + id + ".jpg"; }
   function sharePhotoRel(bookId, rid, ts) { return "partage-photos/" + bookId + "/" + rid + "-" + ts + ".jpg"; }
-  const PUBLIC_SITE_ORIGIN = "https://carnets-menus.vercel.app";
+  function publicSiteOriginResolved() {
+    if (typeof window !== "undefined" && window.cmPublicSite) return window.cmPublicSite.publicSiteOrigin();
+    if (typeof location !== "undefined" && location.protocol.startsWith("http")) return location.origin;
+    return "https://franckdavion.github.io/carnets-menus";
+  }
   function publicSiteFileUrl(_site, rel) {
-    return PUBLIC_SITE_ORIGIN + "/" + String(rel || "").replace(/^\//, "");
+    return publicSiteOriginResolved() + "/" + String(rel || "").replace(/^\//, "");
   }
   function githubPagesFileUrl(site, rel) { return publicSiteFileUrl(site, rel); }
   function shareBookUrl(site, id) { return id ? publicSiteFileUrl(site, "partage-" + id + ".json") : ""; }

@@ -10,9 +10,15 @@
     (root.crypto || require("crypto").webcrypto).getRandomValues(a);
     return Array.from(a, b => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
   }
-  const CANON = "https://carnets-menus.vercel.app";
+  function publicSiteOrigin() {
+    if (root.cmPublicSite) return root.cmPublicSite.publicSiteOrigin();
+    if (typeof location !== "undefined" && location.protocol.startsWith("http")) return location.origin;
+    return "https://franckdavion.github.io/carnets-menus";
+  }
   function medalUrl(_origin, token) {
-    return CANON + "/a/" + String(token || "");
+    if (root.cmPublicSite) return root.cmPublicSite.medalPublicUrl(token);
+    const base = _origin || publicSiteOrigin();
+    return base.replace(/\/$/, "") + "/a/" + String(token || "");
   }
   function geoErrorMessage(code, opts) {
     opts = opts || {};
@@ -233,7 +239,7 @@
       <div class="id-dock">${publicCardDock(pet, { preview, note, noteKind })}</div>
     </div>`;
   }
-  const api = { VIEW_GAP_MS, KINDS, GEO, CANON, newToken, medalUrl, isBot, publicPayload, forbiddenPublicKeys, pushCopy, shouldNotifyView, kindLabel, phones, isMember, leaveMember, joinMember, medalSurvivesPetEdit, geoErrorMessage, geoManualLead, inAppBrowserName, embeddedBrowserHint, shouldRetryGps, gpsOptions, gpsOptionsRelaxed, locationFromCoords, escapeHtml, telDigits, publicCardInfoBlocks, publicCardDock, publicCardMain, publicCardHint, publicCardScene };
+  const api = { VIEW_GAP_MS, KINDS, GEO, publicSiteOrigin, newToken, medalUrl, isBot, publicPayload, forbiddenPublicKeys, pushCopy, shouldNotifyView, kindLabel, phones, isMember, leaveMember, joinMember, medalSurvivesPetEdit, geoErrorMessage, geoManualLead, inAppBrowserName, embeddedBrowserHint, shouldRetryGps, gpsOptions, gpsOptionsRelaxed, locationFromCoords, escapeHtml, telDigits, publicCardInfoBlocks, publicCardDock, publicCardMain, publicCardHint, publicCardScene };
   root.maisonAnimauxCore = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -1907,23 +1907,37 @@ async function applyImportedRecipes(d,assign,msg){
   return {added,firstId,errs};
 }
 function importRecipeApiUrl(){
-  if(location.protocol==="http:"||location.protocol==="https:")return new URL("/api/import-recipe",location.origin).href;
-  return"https://carnets-menus.vercel.app/api/import-recipe";
+  if(window.cmPublicSite&&window.cmPublicSite.importRecipeApiUrl())return window.cmPublicSite.importRecipeApiUrl();
+  return"";
+}
+async function importRecipesClientSide(urls){
+  const mod=await import("./maison/supabase/functions/import-recipe/parse.js");
+  const recipes=[],errors=[];
+  for(const url of urls){
+    try{recipes.push(await mod.importOne(url));}
+    catch(e){errors.push({url,msg:e instanceof Error?e.message:String(e)});}
+  }
+  return{recipes,errors};
 }
 async function fetchImportedRecipes(urls){
   const body=JSON.stringify({urls});
-  const read=async res=>{const d=await res.json().catch(()=>({}));if(!res.ok)throw new Error(d.error||"Import serveur indisponible.");return d;};
-  if(typeof cloudOn==="function"&&cloudOn()&&typeof SB_URL!=="undefined"&&cloud.sb){
+  const read=async res=>{const d=await res.json().catch(()=>({}));if(!res.ok)throw new Error(d.error||d.message||"Import serveur indisponible.");return d;};
+  const sb=typeof cloud!=="undefined"&&cloud.sb?cloud.sb:(typeof window!=="undefined"&&window.sb?window.sb:null);
+  if(sb&&typeof SB_URL!=="undefined"){
     try{
-      const{data:{session}}=await cloud.sb.auth.getSession();
+      const{data:{session}}=await sb.auth.getSession();
       if(session){
         const res=await fetch(SB_URL+"/functions/v1/import-recipe",{method:"POST",headers:{Authorization:"Bearer "+session.access_token,apikey:SB_KEY,"Content-Type":"application/json"},body});
         return await read(res);
       }
-    }catch(_){/* repli Vercel ci-dessous */}
+    }catch(e){/* Edge indisponible : essais ci-dessous */}
   }
-  const res=await fetch(importRecipeApiUrl(),{method:"POST",headers:{"Content-Type":"application/json"},body});
-  return await read(res);
+  const vercelUrl=importRecipeApiUrl();
+  if(vercelUrl){
+    const res=await fetch(vercelUrl,{method:"POST",headers:{"Content-Type":"application/json"},body});
+    return await read(res);
+  }
+  return await importRecipesClientSide(urls);
 }
 async function sendImport(text,msg,assign){
   const raw=String(text||"").trim();
@@ -1943,7 +1957,10 @@ async function sendImport(text,msg,assign){
     return ok?r:null;
   }catch(e){
     const off=typeof navigator!=="undefined"&&navigator.onLine===false;
-    const why=off?"Pas de connexion":(e instanceof Error&&e.message?e.message:"Import impossible");
+    let why=off?"Pas de connexion":(e instanceof Error&&e.message?e.message:"Import impossible");
+    if(!off&&!(window.cmPublicSite&&window.cmPublicSite.hasVercelImportApi())){
+      why="Lien non lisible sans serveur (connectez-vous pour l’import cloud, ou collez le texte)";
+    }
     msg(why+" : réessayez, ou collez le texte de la recette.","paste");
     return false;
   }

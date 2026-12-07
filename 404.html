@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Carnets de menus</title>
+<script>
+(function () {
+  var path = location.pathname || "";
+  var base = path.indexOf("/carnets-menus/") >= 0 || path === "/carnets-menus" ? "/carnets-menus" : "";
+  var m = path.match(/\/a\/([a-f0-9]{16,40})\/?$/i);
+  if (m) {
+    location.replace(base + "/maison/animal.html?token=" + encodeURIComponent(m[1]));
+    return;
+  }
+  location.replace((base || "") + "/index.html");
+})();
+</script>
+</head>
+<body></body>
+</html>

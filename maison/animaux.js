@@ -13,7 +13,9 @@
 
   const species = [["chien", "Chien"], ["chat", "Chat"], ["autre", "Autre"]];
   const statusLabel = s => s === "lost" ? "Perdu" : s === "found" ? "Retrouvé" : "À la maison";
-  function medalLink(token) { return C ? C.medalUrl(null, token) : "https://carnets-menus.vercel.app/a/" + token; }
+  function medalLink(token) {
+    return C ? C.medalUrl(null, token) : (window.cmPublicSite ? window.cmPublicSite.medalPublicUrl(token) : "/maison/animal.html?token=" + token);
+  }
   function activeMedal(petId) { return medals.find(m => m.pet_id === petId && m.active); }
 
   function whenParis(iso) {
