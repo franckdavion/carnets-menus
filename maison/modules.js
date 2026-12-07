@@ -3658,7 +3658,7 @@ function recBookHtml() {
   return l.slice(0, 150).map(r => { const ph = typeof mzRecipePhoto === "function" ? mzRecipePhoto(r) : (r.image || ""); return `<button class="row" data-act="openRecipe" data-v="${r.id}">${ph ? `<img class="thumb" src="${esc(ph)}" alt="" loading="lazy">` : `<span class="thumb">${mi("recettes", "sm")}</span>`}<span class="main"><span class="t">${isFav(r.id) ? "★ " : ""}${esc(r.name)}</span><span class="m">${esc(r.cat || "")}${r.time ? " · " + r.time + " min" : ""}</span></span></button>`; }).join("") || `<p class="muted" style="padding:14px">Aucune recette ne correspond.</p>`;
 }
 function recipeSheet(id) {
-  const r = recipeOf(id); if (!r) return;
+  const r = mzRx(recipeOf(id)); if (!r) return;
   const days = Array.from({ length: 7 }, (_, i) => addDays(today(), i));
   openSheet(r.name, `
     ${(() => { const ph = typeof mzRecipePhoto === "function" ? mzRecipePhoto(r) : (r.image || ""); return ph ? `<img src="${esc(ph)}" alt="" style="width:100%;max-height:220px;object-fit:cover;border-radius:16px;margin-top:6px">` : ""; })()}
