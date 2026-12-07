@@ -18,7 +18,7 @@
   <div class="id-dock" id="dock" hidden></div>
 </div>
 <script src="../public-site.js"></script>
-<script src="animaux-core.js?v=20261113-geo-universal"></script>
+<script src="animaux-core.js?v=20261207g2"></script>
 <script>
 (function () {
   const SB_URL = "https://cluqleqbbidozpioekog.supabase.co";
@@ -272,6 +272,29 @@
     }
   }
 
+  // Animal perdu : proposer d'envoyer la position dès l'ouverture. Rien ne part sans un appui sur « Oui ».
+  function proposePosition(pet) {
+    if (!pet.lost || !navigator.geolocation || geoWasDenied()) return;
+    const key = "mz_pet_geo_ask_" + token;
+    try { if (sessionStorage.getItem(key) === "1") return; } catch (_) {}
+    const d = document.createElement("dialog");
+    if (typeof d.showModal !== "function") return;
+    d.id = "aAsk";
+    d.setAttribute("aria-labelledby", "aAskTitle");
+    d.style.cssText = "border:0;border-radius:18px;padding:20px;max-width:min(340px,90vw);background:#141a2a;color:#fff;font-family:-apple-system,system-ui,sans-serif;text-align:center";
+    d.innerHTML = `<h2 id="aAskTitle" style="margin:0 0 10px;font-size:1.2rem"></h2>
+      <p style="margin:0 0 16px;line-height:1.4">Envoyer votre position à sa famille ? Elle sera transmise seulement si vous acceptez.</p>
+      <button type="button" class="id-act id-act-gps" id="aAskYes" style="width:100%"><span class="id-act-ico" aria-hidden="true">📍</span><span>Oui, envoyer ma position</span></button>
+      <button type="button" id="aAskNo" style="width:100%;margin-top:10px;padding:12px;border:1px solid rgba(255,255,255,.25);border-radius:14px;background:transparent;color:inherit;font:inherit">Non merci</button>`;
+    d.querySelector("#aAskTitle").textContent = (pet.name || "Cet animal") + " est recherché";
+    document.body.appendChild(d);
+    const done = () => { try { sessionStorage.setItem(key, "1"); } catch (_) {} d.close(); d.remove(); };
+    d.querySelector("#aAskYes").onclick = () => { done(); sendGps(); };
+    d.querySelector("#aAskNo").onclick = done;
+    d.addEventListener("cancel", e => { e.preventDefault(); done(); });
+    d.showModal();
+  }
+
   async function sendContact() {
     const f = finderFromForm();
     if (!f.finder_name && !f.finder_phone) { setStatus("Indiquez un prénom ou un téléphone.", "err"); return; }
@@ -298,6 +321,7 @@
       if (leak.length) { paint("fiche incomplète", null); return; }
       if (data.session_id) saveSessionId(data.session_id);
       paint(null, pet, data.noted ? "Consultation enregistrée." : "", data.noted ? "ok" : "");
+      proposePosition(pet);
     } catch (e) {
       paint(e.message || "médaille inconnue", null);
     }

@@ -138,6 +138,10 @@
   function telDigits(n) {
     return String(n || "").replace(/[^\d+]/g, "");
   }
+  // « ?&body= » est compris par l'iPhone comme par Android.
+  function smsHref(number, petName) {
+    return "sms:" + telDigits(number) + "?&body=" + encodeURIComponent("Bonjour, j’ai trouvé " + (petName || "votre animal") + ".");
+  }
   function publicCardInfoBlocks(pet) {
     const esc = escapeHtml;
     const tel = telDigits;
@@ -166,6 +170,10 @@
         ? `<span class="id-act id-act-call"><span class="id-act-ico" aria-hidden="true">📞</span><span>Appeler${primary.label ? " · " + esc(primary.label) : ""}</span></span>`
         : `<a class="id-act id-act-call" href="tel:${esc(tel(primary.n))}"><span class="id-act-ico" aria-hidden="true">📞</span><span>Appeler${primary.label ? " · " + esc(primary.label) : ""}</span></a>`)
       : `<button class="id-act id-act-call is-disabled" type="button" disabled><span class="id-act-ico" aria-hidden="true">📞</span><span>Aucun numéro publié</span></button>`;
+    const sms = !primary ? ""
+      : (preview
+        ? `<span class="id-act id-act-manual id-act-sms"><span class="id-act-ico" aria-hidden="true">💬</span><span>Envoyer un SMS</span></span>`
+        : `<a class="id-act id-act-manual id-act-sms" href="${esc(smsHref(primary.n, pet.name))}"><span class="id-act-ico" aria-hidden="true">💬</span><span>Envoyer un SMS</span></a>`);
     const found = preview
       ? `<span class="id-act id-act-found"><span class="id-act-ico" aria-hidden="true">✓</span><span>J’ai trouvé ${esc(n)}</span></span>`
       : `<button class="id-act id-act-found" type="button" id="aFound"><span class="id-act-ico" aria-hidden="true">✓</span><span>J’ai trouvé ${esc(n)}</span></button>`;
@@ -180,6 +188,7 @@
       </div>`;
     return `
       ${call}
+      ${sms}
       ${found}
       ${gps}
       ${manualLoc}
@@ -188,7 +197,7 @@
         <div class="id-more-in">
           ${phones.length > 1 ? phones.slice(1).map(p => preview
     ? `<span class="tel-link">Appeler ${esc(p.label)}${p.n ? " · " + esc(p.n) : ""}</span>`
-    : `<a class="tel-link" href="tel:${esc(tel(p.n))}">Appeler ${esc(p.label)}${p.n ? " · " + esc(p.n) : ""}</a>`).join("") : ""}
+    : `<a class="tel-link" href="tel:${esc(tel(p.n))}">Appeler ${esc(p.label)}${p.n ? " · " + esc(p.n) : ""}</a><a class="tel-link" href="${esc(smsHref(p.n, pet.name))}">SMS à ${esc(p.label)}</a>`).join("") : ""}
           <p class="hint"><strong>Vous, facultatif.</strong> Prénom et téléphone pour que la famille puisse vous rappeler. Pas de compte.</p>
           <input id="aWho" type="text" maxlength="60" placeholder="Votre prénom" autocomplete="name" enterkeyhint="next">
           <input id="aTel" type="tel" maxlength="24" placeholder="Votre téléphone" autocomplete="tel" inputmode="tel">
