@@ -296,8 +296,11 @@ function shopDatesExtended(){
   }
   return [...map.values()].sort((a,b)=>a.key.localeCompare(b.key));
 }
+/* Un repas passé ne s'achète plus : au-delà de deux jours en arrière, il ne revient jamais dans la liste,
+   même si un ancien état « En courses » ou verrouillé est resté (ou revenu) dans le menu. Le menu n'est pas modifié. */
+function cmShopOldestDay(){const t=new Date();return ymd(addDays(new Date(t.getFullYear(),t.getMonth(),t.getDate()),-2));}
 function cmDayHasOpenShopping(key){
-  if(!key) return false;
+  if(!key||key<cmShopOldestDay()) return false;
   for(const [weekKey,slots] of Object.entries((menu&&menu.weeks)||{})){
     for(const [sk,sl] of Object.entries(slots||{})){
       if(String(sk).indexOf("__")===0||!sl||sl.__removed) continue;
@@ -310,7 +313,7 @@ function cmDayHasOpenShopping(key){
 }
 /* Jour encore présent sur la liste : repas « En courses » ou tournée ouverte — pas l'historique « Courses faites » verrouillé. */
 function cmDayHasListableShopping(key){
-  if(!key) return false;
+  if(!key||key<cmShopOldestDay()) return false;
   if(cmDayHasOpenShopping(key)) return true;
   for(const [weekKey,slots] of Object.entries((menu&&menu.weeks)||{})){
     for(const [sk,sl] of Object.entries(slots||{})){
@@ -460,7 +463,8 @@ function selectedShopDates(){
   const all=shopDatesExtended();
   const keys=new Set(Array.isArray(menu.shopDays)?menu.shopDays:defaultShopKeys(shopDates()));
   for(const k of cmSentMealDates()) if(typeof cmDayHasListableShopping==="function"?cmDayHasListableShopping(k):true) keys.add(k);
-  return all.filter(x=>keys.has(x.key));
+  const oldest=cmShopOldestDay();
+  return all.filter(x=>keys.has(x.key)&&x.key>=oldest);
 }
 // V9.1 : les jours affichés sont indépendants des jours servant au calcul des courses.
 function visibleShopDates(){
