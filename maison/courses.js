@@ -747,7 +747,7 @@ function cxUpsertHavePanelRow(key, name, qt, remove) {
   if (!list || list.querySelector(`button[data-v="${CSS.escape(String(key))}"]`)) return;
   const row = document.createElement("div");
   row.className = "cx-item";
-  row.innerHTML = `<span class="nm muted">${esc(name || "")}</span><span class="q">${esc(qt || "")}</span><button type="button" class="cx-have" data-act="cxHaveUndo" data-v="${esc(String(key))}">Remettre</button>`;
+  row.innerHTML = `<span class="nm muted">${esc(name || "")}</span><span class="q">${esc(qt || "")}</span><span style="display:flex;flex-direction:column;gap:6px;flex:none"><button type="button" class="cx-have" data-act="cxHaveUndo" data-v="${esc(String(key))}">Remettre</button><button type="button" class="cx-have" data-act="cxHaveDrop" data-v="${esc(String(key))}">Retirer</button></span>`;
   list.appendChild(row);
   const sum = det.querySelector("summary");
   const n = list.querySelectorAll(".cx-item").length;
@@ -1644,7 +1644,7 @@ VIEWS.courses = function () {
          <p class="muted small" style="margin-top:6px">Ce qui est coché sort de la liste. Le reste est gardé pour la prochaine fois.</p>`;
   }
   if (D.have.length) out += `<details class="card" id="cxHave" style="margin-top:16px" ${cxHaveOpen ? "open" : ""}><summary class="muted">Déjà à la maison (${D.have.length})</summary>
-    <div style="display:flex;justify-content:flex-end;margin-top:6px"><button type="button" class="btn ghost" data-act="cxHaveClose" aria-label="Refermer la liste">✕ Refermer</button></div><div class="list" style="margin-top:8px">${D.have.map(i => `<div class="cx-item"><span class="nm muted">${esc(i.n)}</span><span class="q">${esc(i.qt)}</span><button type="button" class="cx-have" data-act="cxHaveUndo" data-v="${esc(i.key)}">Remettre</button></div>`).join("")}</div></details>`;
+    <div style="display:flex;justify-content:flex-end;margin-top:6px"><button type="button" class="btn ghost" data-act="cxHaveClose" aria-label="Refermer la liste">✕ Refermer</button></div><div class="list" style="margin-top:8px">${D.have.map(i => `<div class="cx-item"><span class="nm muted">${esc(i.n)}</span><span class="q">${esc(i.qt)}</span><span style="display:flex;flex-direction:column;gap:6px;flex:none"><button type="button" class="cx-have" data-act="cxHaveUndo" data-v="${esc(i.key)}">Remettre</button><button type="button" class="cx-have" data-act="cxHaveDrop" data-v="${esc(i.key)}">Retirer</button></span></div>`).join("")}</div></details>`;
   if (total || D.xr.length) out += cxClearAsk
     ? `<div class="card warn" style="margin-top:16px"><span>Vider toute la liste ? Les repas restent au menu, à renvoyer aux courses.</span><div class="btns"><button class="btn danger" data-act="cxClearYes">Oui, vider</button><button class="btn" data-act="cxClearNo">Non</button></div></div>`
     : `<div class="btns" style="margin-top:16px"><button class="btn" data-act="cxClear">🗑️ Vider la liste</button></div>`;
@@ -1782,7 +1782,7 @@ document.addEventListener("submit",async e=>{
 },true);
 document.querySelector("#sheet")?.addEventListener("close",()=>{cxRenameState=null});
 
-const CX_ACTS = ["cxBootRetry", "cxBootDegraded", "cxRetryCarnetSync", "cxRetryShopReset", "cxResumeShop", "cxResumeShopPending", "cxEmojiEdit", "cxAddFocus", "cxExportNotes", "cxMealActions", "cxActionRecipe", "cxActionMeal", "cxActionChange", "cxFold", "cxDsTog", "cxDsSee", "cxDsApply", "cxDsRemove", "cxMealLock", "cxMeal", "cxRecipe", "cxHaveClose", "cxMove", "cxMoveTo", "cxOrder", "cxOrdMove", "cxOrdSave", "cxOrdReset", "cxTick", "cxHave", "cxHaveRayon", "cxHaveUndo", "cxRmX", "cxRmR", "cxDay", "cxDaysAll", "cxDaysNone", "cxHist", "cxHistSee", "cxHistReuse", "cxFinish", "cxFinishYes", "cxFinishNo", "cxFinishUndo", "cxClear", "cxClearYes", "cxClearNo"];
+const CX_ACTS = ["cxHaveDrop", "cxBootRetry", "cxBootDegraded", "cxRetryCarnetSync", "cxRetryShopReset", "cxResumeShop", "cxResumeShopPending", "cxEmojiEdit", "cxAddFocus", "cxExportNotes", "cxMealActions", "cxActionRecipe", "cxActionMeal", "cxActionChange", "cxFold", "cxDsTog", "cxDsSee", "cxDsApply", "cxDsRemove", "cxMealLock", "cxMeal", "cxRecipe", "cxHaveClose", "cxMove", "cxMoveTo", "cxOrder", "cxOrdMove", "cxOrdSave", "cxOrdReset", "cxTick", "cxHave", "cxHaveRayon", "cxHaveUndo", "cxRmX", "cxRmR", "cxDay", "cxDaysAll", "cxDaysNone", "cxHist", "cxHistSee", "cxHistReuse", "cxFinish", "cxFinishYes", "cxFinishNo", "cxFinishUndo", "cxClear", "cxClearYes", "cxClearNo"];
 /** Actions Courses indépendantes de l'iframe Carnet (vérité shopping_items). */
 const CX_ACTS_WITHOUT_CK = ["cxExportNotes", "cxHave", "cxHaveUndo", "cxHaveRayon", "cxHaveClose", "cxTick", "cxBootRetry", "cxBootDegraded"];
 document.addEventListener("click", async e => {
@@ -2027,6 +2027,22 @@ document.addEventListener("click", async e => {
         cxApplyHaveVisual(v, true);
         msg = (cloudUndo && cloudUndo.message) || "Remise en liste impossible — réessayez.";
       }
+      break;
+    }
+    case "cxHaveDrop": {
+      /* « Retirer » : l'article n'est plus à acheter pour les repas prévus (compté comme couvert) ; un futur repas le redemandera. */
+      if (b.dataset.ask !== "1") { b.dataset.ask = "1"; b.textContent = "Confirmer"; cxSkipSoftRender = true; break; }
+      const row = ((typeof S !== "undefined" && S.shop) || []).find(r => r && String(r.source || "") === "carnet:" + v);
+      cev(`(()=>{const k=${JSON.stringify(v)},i=shopping(true,{settle:false}).find(x=>x.key===k);if(i)eraseItem(i);if(menu.have){menu.have=Object.assign({},menu.have);delete menu.have[k];}saveMenu();})()`);
+      const res = row && typeof mzCommitShopChange === "function" ? await mzCommitShopChange(row, null, ["removed"], { immediate: true }) : { ok: true };
+      /* La suppression ne doit pas interdire l'article aux prochains repas : « couvert » suffit à le tenir hors de la liste. */
+      if (!res || (res.ok !== false && !res.pending)) {
+        if (typeof cmShopAllowRestore === "function") cmShopAllowRestore("carnet:" + v);
+        cev(`(()=>{if(typeof cmShopAllowRestore==="function"){cmShopAllowRestore(${JSON.stringify("carnet:" + v)});saveMenu();}})()`);
+      }
+      if (typeof mzRefreshShopOverlay === "function") mzRefreshShopOverlay();
+      cxUpsertHavePanelRow(v, "", "", true);
+      msg = res && res.ok === false ? "Retrait noté, pas encore synchronisé." : "Article retiré de la liste.";
       break;
     }
     case "cxRmX": {

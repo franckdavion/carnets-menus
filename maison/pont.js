@@ -418,6 +418,12 @@
     }
     return JSON.stringify(out.sort((a, b) => (a[0] + a[1] < b[0] + b[1] ? -1 : 1)));
   }
+  /* Ce qui est déjà acheté (ou couvert) doit aussi concorder : sinon un téléphone en retard ferait revenir des achats. */
+  function shopCovered(m) {
+    const today = ymd(new Date());
+    return JSON.stringify(Object.entries((m && m.bought) || {}).filter(([, b]) => b && b.until >= today)
+      .map(([k, b]) => [k, Number(b.q) || 0]).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
+  }
   async function shopSnapWithoutMissing(sb, uid, snap, now, rows) {
     const onServer = k => (rows || []).some(r => { const s = String((r && r.source) || ""); return s === k || s.startsWith(k + "#"); });
     const missing = new Set((now || []).map(i => String((i && i.k) || ""))
@@ -425,8 +431,9 @@
     if (!missing.size || !Array.isArray(snap)) return snap || [];
     const { data, error } = await sb.from("user_state").select("menu").eq("user_id", uid).maybeSingle();
     const remote = data && data.menu && data.menu.menu;
-    if (error || !remote || remote.shopHold || shopMealsOnList(remote) !== shopMealsOnList(menu)) return snap;
-    return snap.filter(i => !missing.has(String((i && i.k) || "")));
+    if (error || !remote || remote.shopHold || shopMealsOnList(remote) !== shopMealsOnList(menu) || shopCovered(remote) !== shopCovered(menu)) return snap;
+    const gone = remote.shopGone || {}, ticked = remote.checked || {};
+    return snap.filter(i => { const k = String((i && i.k) || ""); return !missing.has(k) || gone[k] || ticked[k.slice(7)]; });
   }
   function shopProjectionTrusted(list) {
     return !!(list && list.complete && list.calculated && !list.blocked && !list.recipesPending);
