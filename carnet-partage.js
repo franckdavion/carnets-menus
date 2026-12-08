@@ -809,7 +809,7 @@ document.addEventListener("click",e=>{
     $("#pasteBox").open=false;$("#f-name").scrollIntoView({block:"start",behavior:"smooth"});
   }
   else if(a==="newRecipe")openSheet();
-  else if(a==="goFind"){$("#findForm").scrollIntoView({block:"start",behavior:"smooth"});}
+  else if(a==="goFind"){$("#recActions").open=false;$("#recWebPanel").open=true;$("#linksIn").scrollIntoView({block:"center",behavior:"smooth"});$("#linksIn").focus({preventScroll:true});}
   else if(a==="closeSheet"){$("#sheet").hidden=true;editId=null;} // the window it came from reopens by itself
   else if(a==="rphotoRm"){removeRecipePhoto(id);}
   else if(a==="autoNext"){const r=recipes[id],l=autoList(id).filter(x=>!rejected(r).has(x.u));if(r&&l.length>1){const cur=l.findIndex(x=>x.u===r.autoPick),ni=((cur>=0?cur:Number(r.autoIdx)||0)+1)%l.length;saveRecipe(id,Object.assign({},r,{autoIdx:ni,autoPick:l[ni].u}));}else toast("Pas d'autre photo trouvée pour ce plat");}

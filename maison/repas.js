@@ -1820,6 +1820,7 @@ VIEWS.repas = function () {
       <button class="icon-btn plain" data-act="rWeek" data-v="7" aria-label="Semaine suivante">${I.right}</button></div>
     <div class="r-intro"><span aria-hidden="true">🗓️</span><div><strong>Préparez vos repas de la semaine</strong><small>Touchez un repas pour sa fiche. Appui long pour en changer, le retirer ou le déplacer.</small></div></div>
     <div class="btns" style="margin-top:10px"><button class="btn primary" data-act="rPropose" style="flex:1">✨ Proposer ma semaine</button><button class="btn" data-act="rPrefs" aria-label="Réglages de la proposition">⚙️ Réglages</button></div>
+    <div class="btns" style="margin-top:8px"><button class="btn block" type="button" data-act="mzNewRecipe">＋ Ajouter une recette</button></div>
     <p class="muted small" style="margin:8px 2px 0">${esc(rGoogleMealsHint())} <button type="button" class="linkbtn small" data-act="rGoogleMeals">Mettre à jour maintenant</button></p>
     <details class="r-legend-fold"><summary>États des repas</summary>
     <div class="r-legend" aria-label="Légende des états des repas">

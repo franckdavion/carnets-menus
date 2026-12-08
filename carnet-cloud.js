@@ -647,6 +647,10 @@ var fromMz=false;
 (function(){const u=new URL(location.href),id=u.searchParams.get("recette");if(!id||u.searchParams.get("arriere-plan"))return;fromMz=true;
   u.searchParams.delete("recette");history.replaceState(null,"",u.pathname+u.search+u.hash);
   let n=0;const t=setInterval(()=>{n++;if(typeof recipes!=="undefined"&&recipes[id]){clearInterval(t);openRecSheet(id);if(u.searchParams.get("photoDirecte")==="1")setTimeout(()=>openPhotoPick(id),120);}else if(n>60)clearInterval(t);},250);})();
+// « ＋ Recette » depuis Maisonnée (?ajouter=1) : la page Recettes avec le menu « Ajouter » ouvert
+(function(){const u=new URL(location.href);if(u.searchParams.get("ajouter")!=="1"||u.searchParams.get("arriere-plan"))return;
+  u.searchParams.delete("ajouter");history.replaceState(null,"",u.pathname+u.search+u.hash);
+  setTimeout(()=>{view="rec";render();const m=$("#recActions");if(m)m.open=true;},400);})();
 // hidden copy inside Maisonnée: no password field, so the iPhone never offers to save a password for it
 if(new URLSearchParams(location.search).get("arriere-plan")){const strip=()=>document.querySelectorAll('input[type=password]').forEach(i=>{i.type="text";i.autocomplete="off";i.value="";});
   strip();new MutationObserver(strip).observe(document.body,{childList:true,subtree:true});}

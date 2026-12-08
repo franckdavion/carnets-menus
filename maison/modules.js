@@ -3887,6 +3887,10 @@ document.addEventListener("click", async e => {
     case "pin": { const p = homePins(), i = p.indexOf(v); if (i >= 0) p.splice(i, 1); else p.push(v); LS.set("mz_home", MODS.map(m => m.k).filter(k => p.includes(k))); window.maisonneeModuleGrid?.setVisible(v, p.includes(v)); render(); break; }
     case "exploreEdit": exploreEdit = !exploreEdit; render(); break;
     case "quickAdd": quickAdd(); break;
+    case "mzNewRecipe":
+      try { LS.set("mz_return", { view: view === "repas" ? "repas" : "home", at: Date.now() }); } catch (_) {}
+      location.assign(CARNET_URL + "?depuis=maisonnee&ajouter=1");
+      break;
     case "goShop": closeSheet(); view = "courses"; render(); setTimeout(() => { const i = $("#shopIn"); if (i) i.focus(); }, 50); break;
     case "goMsg": closeSheet(); view = "messages"; render(); setTimeout(() => { const t = $(".composer textarea"); if (t) t.focus(); }, 50); break;
     case "calPick": calSel = v; if (v.slice(0, 7) !== calMonth.slice(0, 7)) calMonth = v.slice(0, 7) + "-01"; render(); break;
