@@ -74,7 +74,7 @@ function cmMealLines(s){
     for(const ing of s.ingCustom){
       if(!ing.n||skip.has(ing.key))continue;
       const match=String(typeof mealCustomQuantity==="function"?mealCustomQuantity(ing.qt,s):ing.qt||"").trim().match(/^([\d.,\/ ]+)\s*(.*)$/);
-      const unit=match?match[2].trim():"";
+      const unit=(match?match[2].trim():"").replace(/^pi[eè]ces?$/i,"")||"pièce";
       const base=norm(ing.n)+"|"+toBase(match?match[1].trim():"",unit)[1];
       lines.push({keys:[ing.key,base].filter(Boolean)});
     }

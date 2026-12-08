@@ -570,7 +570,7 @@ function shopping(all,opts){
     if(hasCustom){
       for(const i of sl.ingCustom){if(!i.n||sk&&sk.includes(i.key))continue;
         const match=String(mealCustomQuantity(i.qt,sl)).trim().match(/^([\d.,\/ ]+)\s*(.*)$/);
-        const raw=match?match[1].trim():"",unit=match?match[2].trim():"";
+        const raw=match?match[1].trim():"",unit=(match?match[2].trim():"").replace(/^pi[eè]ces?$/i,"")||"pièce"; // « 4 » = 4 pièces, comme dans la recette
         const [q,u]=toBase(raw,unit),key=norm(i.n)+"|"+u+(sl.freshShopKey?"|nouvelle-preparation:"+sl.freshShopKey:"");
         if(!acc[key])acc[key]={key,n:i.n.trim(),u,q:0,r:shopResolveAisle(i.n,"Divers"),from:[]};
         acc[key].q+=q;

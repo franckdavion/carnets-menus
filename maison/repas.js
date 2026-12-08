@@ -2289,13 +2289,13 @@ function rEditIngredientsSheet(k) {
   rPushSheetBack(() => rRecipeSheet(k, "ing"), "recipe:" + k);
   const items=slotIngredients(k);
   const meta=cj(`(()=>{const s=${slotJs(k)},r=s&&recipes[s.id];return {people:Number(s&&s.n)||Number(menu.people)||4,base:Number(r&&r.serves)||4,name:r&&r.name||"Recette",shared:!!(r&&r.shared)};})()`);
-  openMealSheet("Modifier les ingrédients · "+meta.name, `<p class="muted small">Une seule liste pour la recette et le repas. <strong>Recette de référence : ${meta.base} pers. · Repas prévu : ${meta.people} pers.</strong> Les valeurs ci-dessous concernent ${meta.people} personnes.</p>
-    <form id="rIngEditForm" data-k="${esc(k)}"><div id="rIngEditRows">${items.map((i,j)=>`<div class="field" style="display:flex;gap:8px;align-items:center;margin:8px 0"><span style="font-size:23px">${IngredientEmoji.html(i.n)}</span><input class="input" name="name${j}" aria-label="Ingrédient" value="${esc(i.n)}" style="flex:2;min-width:0"><input class="input" name="qty${j}" aria-label="Quantité" value="${esc(rFriendlyQty(i.qt))}" style="flex:1;min-width:0"><button type="button" class="btn" data-act="rIngDelete" aria-label="Supprimer">×</button></div>`).join("")}</div>
+  openMealSheet("Modifier les ingrédients · "+meta.name, `<p class="muted small"><strong>Quantités de ce repas, pour ${meta.people} pers.</strong> La recette elle-même est écrite pour ${meta.base} pers.</p>
+    <form id="rIngEditForm" data-k="${esc(k)}" data-n="${items.length}"><div id="rIngEditRows">${items.map((i,j)=>`<div class="field" style="display:flex;gap:8px;align-items:center;margin:8px 0"><span style="font-size:23px">${IngredientEmoji.html(i.n)}</span><input class="input" name="name${j}" aria-label="Ingrédient" value="${esc(i.n)}" style="flex:2;min-width:0"><input class="input" name="qty${j}" aria-label="Quantité" value="${esc(rFriendlyQty(i.qt))}" style="flex:1;min-width:0"><button type="button" class="btn" data-act="rIngDelete" aria-label="Supprimer">×</button></div>`).join("")}</div>
     <div class="btns"><button type="button" class="btn" data-act="rIngAdd">+ Ajouter un ingrédient</button></div>
     <p class="group-h">Enregistrer les modifications</p>
     <div class="r-save-options" style="display:grid;gap:8px">
       <label class="card" style="padding:12px"><input type="radio" name="saveMode" value="meal" checked> <strong>Enregistrer pour ce repas</strong><br><small>La recette originale reste inchangée.</small></label>
-      ${rCanCorrect() ? `<button type="button" class="btn" data-act="rCorrect" data-v="${esc(k)}" data-tab="ing">✏️ Modifier la recette pour tous les prochains repas</button>` : `<label class="card" style="padding:12px"><input type="radio" name="saveMode" value="original" ${meta.shared||rIsCorrected(rSlotRecipeId(k))?'disabled':''}> <strong>Enregistrer sur la recette existante</strong><br><small>Met à jour la recette pour tous ses futurs usages.</small></label>
+      ${rCanCorrect() ? `<button type="button" class="btn" data-act="rCorrect" data-v="${esc(k)}" data-tab="ing">✏️ Modifier la recette elle-même (quantités pour ${meta.base} pers.)</button><small class="muted">Pour tous les prochains repas. Les changements tapés ci-dessus n’y sont pas repris.</small>` : `<label class="card" style="padding:12px"><input type="radio" name="saveMode" value="original" ${meta.shared||rIsCorrected(rSlotRecipeId(k))?'disabled':''}> <strong>Enregistrer sur la recette existante</strong><br><small>Met à jour la recette pour tous ses futurs usages.</small></label>
       <label class="card" style="padding:12px"><input type="radio" name="saveMode" value="variant"> <strong>Créer une nouvelle variante</strong><br><small>Conserve la recette originale.</small></label>`}
     </div>
     <div class="sheet-sticky btns"><button type="button" class="btn" data-act="rRecipeTab" data-v="${esc(k)}" data-tab="ing">Annuler</button><button type="submit" class="btn primary">✓ Enregistrer</button></div></form>`);
@@ -3119,7 +3119,13 @@ document.addEventListener("click", async e => {
     case "rRecipe": rRecipeSheet(v); break;
     case "rRecipeTab": rRecipeSheet(v,b.dataset.tab); break;
     case "rEditSteps": rEditStepsSheet(v); break;
-    case "rCorrect": mzOpenCorrection(v, b.dataset.tab || "ing"); break;
+    case "rCorrect": {
+      const f = b.closest("#rIngEditForm");
+      const typed = f && (f.querySelectorAll("#rIngEditRows .field").length !== Number(f.dataset.n) ||
+        [...f.querySelectorAll("#rIngEditRows input")].some(i => i.value !== i.defaultValue));
+      if (typed && !confirm("Ce que vous venez de taper n’est pas enregistré et ne sera pas repris dans la recette. Continuer ?")) break;
+      mzOpenCorrection(v, b.dataset.tab || "ing"); break;
+    }
     case "rVarEdit": rVarSheet(v, b.dataset.m || ""); break;
     case "rVarDel": rVarDelete(v, b.dataset.m || ""); break;
     case "rFryer": rFryerSheet(); break;
