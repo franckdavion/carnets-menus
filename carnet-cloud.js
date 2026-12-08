@@ -44,8 +44,8 @@ async function cloudSession(ses){
       catch(e){cloud.syncErr=(e&&e.message)||"réseau ?";throw e;}
     }else if(embed&&dirty&&!diag){
       const m=$("#ac-sync");if(m)m.textContent="⏳ Envoi des modifications…";
-      try{await cloudPush();
-      if(LS.get("cm_cloud_dirty",false)&&!(typeof cmHasShopPending==="function"&&cmHasShopPending()&&!(typeof cmHasMenuPending==="function"&&cmHasMenuPending())))throw new Error(cloud.syncErr||"push_pending");
+      try{await cloudPush();await cmPushSettled();
+      if(LS.get("cm_cloud_dirty",false)&&!cmOnlyRecipeFailure()&&!(typeof cmHasShopPending==="function"&&cmHasShopPending()&&!(typeof cmHasMenuPending==="function"&&cmHasMenuPending())))throw new Error(cloud.syncErr||(cloud.lastErr&&cloud.lastErr[0])||"push_pending");
       if(m)m.textContent="⏳ Lecture cloud…";await cloudPull();LS.set("cm_cloud_at",Date.now());cloud.msg="";cloud.syncErr="";if(m)m.textContent="✓ À jour · "+new Date().toLocaleTimeString("fr-FR");}
       catch(e){cloud.syncErr=(e&&e.message)||"réseau ?";throw e;}
     }else await cloudSync();
@@ -113,10 +113,14 @@ function cmNoteRecoverShopFieldsIfNeeded(){
 function cloudSoon(){if(cmDemoRepas()||!cloudOn())return;if(cmDiagSuspended())return;if(typeof mzCloudFirst!=="undefined"&&mzCloudFirst&&!mzCloudFirst.canWriteMetier()){mzCloudFirst.refuse();return;}LS.set("cm_cloud_dirty",true);cmCloudTellParent();clearTimeout(cloudT);cloudT=setTimeout(()=>cloudPush(),400);}
 function cloudNow(){if(cmDemoRepas()||!cloudOn())return;if(cmDiagSuspended())return;if(typeof mzCloudFirst!=="undefined"&&mzCloudFirst&&!mzCloudFirst.canWriteMetier()){mzCloudFirst.refuse();return;}LS.set("cm_cloud_dirty",true);clearTimeout(cloudT);cloudPush();}
 function cloudDeleted(id){const r=recipes[id];if(!r||!cloud.user||!(r.cloudAuthor||LS.get("cm_cloudhash",{})[id]))return;const d=LS.get("cm_cloud_del",[]);d.push(id);LS.set("cm_cloud_del",d);cloudSoon();}
+/* Une recette ou une photo qui ne part pas ne doit pas bloquer la lecture du menu et des courses (écran « push_pending »).
+   Elle reste en attente et sera renvoyée. */
+function cmOnlyRecipeFailure(){return !!(cloud&&cloud.recOnly===true)&&!(typeof cmHasMenuPending==="function"&&cmHasMenuPending());}
+async function cmPushSettled(){for(let i=0;i<60&&cloud.busy;i++)await new Promise(r=>setTimeout(r,250));}
 async function cloudPush(){if(cmDemoRepas())return;
   if(cmDiagSuspended())return;
   if(!cloudOn())return;
-  if(cloud.busy){cloudPushAgain=true;return;}cloud.busy=true;const sb=cloud.sb,uid=cloud.user.id,H=LS.get("cm_cloudhash",{});
+  if(cloud.busy){cloudPushAgain=true;return;}cloud.busy=true;cloud.recOnly=false;const sb=cloud.sb,uid=cloud.user.id,H=LS.get("cm_cloudhash",{});
   try{// Les recettes d'abord : le menu référence leurs ids ; envoyer le menu avant la base commune laissait des orphelins.
     const snapMenu=JSON.parse(J(shareMenu()));
     const menuDirty=cloudPh!==hashOf(snapMenu)+hashOf(privNow())||(typeof cmHasMenuPending==="function"&&cmHasMenuPending());
@@ -229,6 +233,7 @@ async function cloudPush(){if(cmDemoRepas())return;
       if(!previewShopOnly&&typeof mealsPushFromCarnet==="function")setTimeout(mealsPushFromCarnet,400);}
     LS.set("cm_cloud_at",Date.now());
     if(recFail||(cloud.lastErr&&cloud.lastErr.length)){
+      cloud.recOnly=true; /* le menu et les courses sont passés : seule une recette ou une photo reste à envoyer */
       LS.set("cm_cloud_dirty",true);cmCloudTellParent();
       clearTimeout(cloudPushRetryT);cloudPushRetryT=setTimeout(()=>cloudPush(),Math.min(60000,3000*Math.pow(2,Math.min(cloudPushRetry++,5))));
     } else {
@@ -594,10 +599,10 @@ async function cloudSync(manual){
   cm96Flight=(async()=>{
     try{if(m)m.textContent=pullOnly?"⏳ Lecture cloud…":"⏳ Synchronisation…";
     let n=0;
-    if(!pullOnly&&LS.get("cm_cloud_dirty",false))await cloudPush();
+    if(!pullOnly&&LS.get("cm_cloud_dirty",false)){await cloudPush();await cmPushSettled();}
     if(LS.get("cm_cloud_dirty",false)&&!pullOnly){
       const shopOnlyPending=typeof cmHasShopPending==="function"&&cmHasShopPending()&&!(typeof cmHasMenuPending==="function"&&cmHasMenuPending());
-      if(!shopOnlyPending){
+      if(!shopOnlyPending&&!cmOnlyRecipeFailure()){
         const err=cloud.syncErr||(cloud.lastErr&&cloud.lastErr[0])||"push_pending";
         throw new Error(err&&String(err).length<120?"cloud_sync:"+err:"cloud");
       }
