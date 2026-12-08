@@ -3665,11 +3665,12 @@ function recipeSheet(id) {
     <p class="muted" style="margin-top:10px">${esc(r.cat || "")}${r.time ? " · " + r.time + " min" : ""}${r.serves ? " · " + r.serves + " pers." : ""}</p>
     ${Array.isArray(r.ing) && r.ing.length ? `<h3 style="margin-top:14px">Ingrédients</h3><ul class="ing">${r.ing.map(g => `<li><span>${esc(g.n)}</span><span class="muted">${esc(fmtQty(Number(g.q) || 0, g.u))}</span></li>`).join("")}</ul>` : ""}
     ${r.steps ? `<h3 style="margin-top:14px">Étapes</h3><ol class="steps">${String(r.steps).split(/\n+/).filter(Boolean).map(x => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}
+${typeof mzAddAvailable === "function" && mzAddAvailable() ? `<div class="sheet-sticky btns" style="margin-top:16px"><button class="btn primary block" type="button" data-act="mzAddOpen" data-v="${esc(r.id)}">Ajouter à un repas</button></div>` : `
     <form data-form="recToMenu" style="margin-top:16px">
       <div class="field"><span class="label">Mettre au menu</span>${chipsHtml("day", days.map(d => [d, dayLabel(d).replace(/^(\S+) (\d+) .*/, "$1 $2")]), days[0])}</div>
       <div class="field">${chipsHtml("slot", [["midi", "Midi"], ["soir", "Soir"]], "soir")}</div>
       <div class="sheet-sticky btns" style="margin-top:0"><button class="btn primary block" type="submit">Mettre au menu</button></div>
-    </form>`, { recipe: id });
+    </form>`}`, { recipe: id });
 }
 
 /* ---------- birthdays ---------- */

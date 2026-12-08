@@ -3884,3 +3884,126 @@ window.addEventListener("message", e => {
   }
   b.hidden = !e.data.on;
 });
+
+/* ---------- Ajouter une recette à un repas ----------
+   C'est la fenêtre « + Menu » du Carnet : ses règles et son dessin viennent du Carnet caché,
+   Maisonnée l'affiche, enregistre, puis propose d'envoyer les ingrédients en courses. */
+let mzAdd = null;
+function mzAddAvailable() { return isLinked() && (mzIsCloud() || repasDemoMode()); }
+function mzAddOpen(recipeUuid) {
+  if (typeof mzCloudFirst !== "undefined" && mzCloudFirst && !mzCloudFirst.canWriteMetier()) { mzCloudFirst.refuse(); return; }
+  const r = recipeOf(recipeUuid); if (!r) return;
+  const id = r.legacy_id || "c-" + r.id;
+  const ctx = mzAdd = { id, uuid: r.id, name: r.name };
+  openSheet("Ajouter à un repas", `<p class="muted" style="margin-top:10px">Ouverture de votre semaine…</p>`, { mzAdd: id, snapTop: true });
+  const still = () => mzAdd === ctx && sheetCtx && sheetCtx.mzAdd === id && $("#sheet").open;
+  const fail = msg => { if (still()) openSheet("Ajouter à un repas", `<p class="muted" style="margin-top:10px">${esc(msg)}</p><div class="btns"><button class="btn primary" type="button" data-act="mzAddOpen" data-v="${esc(r.id)}">Réessayer</button></div>`, { mzAdd: id }); };
+  const t0 = Date.now();
+  const wait = () => {
+    if (!still()) return;
+    if (CK.err) return fail(CK.err);
+    if (CK.ready && (CK.shopSynced || repasDemoMode())) {
+      try {
+        try { mzHydrateRecipesFromBook(); } catch (_) {}
+        if (!cev(`!!recipes[${JSON.stringify(id)}]`)) {
+          if (Date.now() - t0 < 8000) return void setTimeout(wait, 300);
+          return fail("Cette recette n'est pas encore arrivée dans le Carnet. Réessayez dans un instant.");
+        }
+        cev(`curWeek=ymd(mondayOf(new Date()));openAdd(${JSON.stringify(id)});$("#addSheet").hidden=true`);
+        openSheet("Ajouter à un repas", `<div class="mz-add"><p class="mz-add-name">${esc(r.name)}</p><div class="pref-row" id="mzAddPeople"></div><span class="label">Quand ? Touchez un ou plusieurs repas</span><div class="chips" id="mzAddWeeks"></div><div class="agrid" id="mzAddGrid"></div></div><div class="sheet-sticky btns"><p class="mz-add-note" id="mzAddNote" role="alert" hidden></p><button class="btn primary block" type="button" id="mzAddOk" data-addact="addOk">Ajouter</button></div>`, { mzAdd: id, snapTop: true });
+        mzAddPaint();
+      } catch (e) { console.warn("mzAddOpen", e); fail("Le Carnet n'a pas répondu."); }
+      return;
+    }
+    if (Date.now() - t0 > 25000) return fail(CK.shopSyncErr || "Le Carnet n'est pas prêt. Vérifiez le réseau.");
+    setTimeout(wait, 300);
+  };
+  carnetBoot();
+  wait();
+}
+function mzAddNote(text) {
+  const n = $("#mzAddNote"); if (!n) return;
+  n.textContent = text || ""; n.hidden = !text;
+}
+function mzAddPaint() {
+  mzAddNote("");
+  const v = cj(`({people:$("#addPeople").innerHTML,weeks:$("#addWeeks").innerHTML,grid:$("#addGrid").innerHTML,ok:$("#addOk").textContent,off:$("#addOk").disabled})`);
+  const own = h => h.split(" data-" + "act=").join(" data-addact="); // les boutons du Carnet ne doivent pas répondre aux actions de Maisonnée
+  $("#mzAddPeople").innerHTML = own(v.people);
+  $("#mzAddWeeks").innerHTML = own(v.weeks);
+  $("#mzAddGrid").innerHTML = own(v.grid);
+  $("#mzAddOk").textContent = v.ok;
+  $("#mzAddOk").disabled = v.off;
+}
+async function mzAddConfirm() {
+  const ctx = mzAdd; if (!ctx || ctx.busy) return;
+  ctx.busy = true;
+  $("#mzAddOk").disabled = true;
+  $("#mzAddOk").textContent = "Enregistrement…";
+  try {
+    /* les repas où la recette arrive : ce sont eux qu'on pourra envoyer en courses */
+    const added = cj(`[...addSel].filter(([k,role])=>addInit.get(k)!==role).map(([k,role])=>{const[w,s]=k.split("#");return{w,k:s,role}})`);
+    cev(`applyAdd()`);
+    const ok = await carnetPersistSlot("", null, { quiet: true });
+    if (mzAdd !== ctx) return;
+    if (!ok) {
+      openSheet("Ajouter à un repas", `<p style="margin-top:10px">${esc(mzFlushErrorToast(window.mzFlushLastErr))}</p>`, { mzAdd: ctx.id });
+      return;
+    }
+    ctx.added = added;
+    /* l'accueil lit les lignes « repas » : on les aligne sans attendre le serveur */
+    for (const x of added.filter(x => x.role === "main")) {
+      const [dn, m] = x.k.split("|"), day = addDays(x.w, RDAYS.indexOf(dn));
+      const i = Array.isArray(S.meals) ? S.meals.findIndex(v => v && v.day === day && v.slot === m) : -1;
+      if (i >= 0) S.meals[i] = Object.assign({}, S.meals[i], { recipe_id: ctx.uuid, label: "", meal_state: null });
+    }
+    const when = x => { const [dn, m] = x.k.split("|"); return `${dn} ${fmtShort(addDays(x.w, RDAYS.indexOf(dn)))}, ${m}`; };
+    const sendable = added.filter(x => x.role === "main" || cj(`!!(((menu.weeks||{})[${JSON.stringify(x.w)}]||{})[${JSON.stringify(x.k)}]||{}).id`));
+    ctx.sendable = sendable;
+    openSheet(added.length ? "Ajouté au menu" : "Menu mis à jour", `
+      ${added.length ? `<p class="mz-add-name">${esc(ctx.name)}</p><ul class="mz-add-done">${added.map(x => `<li>${esc(when(x))}</li>`).join("")}</ul>` : ""}
+      <div class="sheet-sticky btns">${sendable.length ? `<button class="btn primary block" type="button" data-addact="send">🛒 Envoyer les ingrédients en courses</button>` : ""}<button class="btn block" type="button" data-addact="week">Voir ma semaine</button><button class="btn ghost block" type="button" data-act="closeSheet">Fermer</button></div>`, { mzAdd: ctx.id });
+    softRender();
+  } catch (e) {
+    console.warn("mzAddConfirm", e);
+    toast("Le repas n'a pas été enregistré. Réessayez.");
+  } finally { ctx.busy = false; }
+}
+async function mzAddSend(btn) {
+  const ctx = mzAdd; if (!ctx || ctx.busy || !ctx.sendable) return;
+  ctx.busy = true; btn.disabled = true; btn.textContent = "Envoi en courses…";
+  const shown = rWeek;
+  let msg = "";
+  try {
+    for (const x of ctx.sendable) { rWeek = x.w; msg = await writeMealStatus(x.k, "En courses") || msg; }
+    carnetSave();
+    btn.textContent = "✓ Dans les courses";
+    if (msg) toast(msg, null, null, btn, "courses");
+  } catch (e) {
+    console.warn("mzAddSend", e);
+    btn.disabled = false; btn.textContent = "🛒 Envoyer les ingrédients en courses";
+    toast("L'envoi en courses a échoué. Réessayez.");
+  } finally { rWeek = shown; ctx.busy = false; softRender(); }
+}
+document.addEventListener("click", e => {
+  const open = e.target.closest('[data-act="mzAddOpen"]');
+  if (open) { mzAddOpen(open.dataset.v); return; }
+  const b = e.target.closest("[data-addact]"); if (!b || b.disabled || !mzAdd) return;
+  const a = b.dataset.addact, d = b.dataset;
+  if (a === "addOk") return void mzAddConfirm();
+  if (a === "send") return void mzAddSend(b);
+  if (a === "week") {
+    rWeek = (mzAdd.added && mzAdd.added[0] && mzAdd.added[0].w) || rWeek;
+    closeSheet(); view = "repas"; LS.set("mz_view", "repas"); render(); return;
+  }
+  try {
+    if (a === "addWeekSel") cev(`addWeek=${JSON.stringify(d.w)};addAsk=null;renderAdd()`);
+    else if (a === "addCell" && cev(`addLocked(${JSON.stringify(d.key)})`)) return void mzAddNote(cev("ADD_LOCKED_MSG"));
+    else if (a === "addCell") cev(`addCellTap(${JSON.stringify(d.key)})`);
+    else if (a === "addNum") cev(`addN=Math.max(1,Math.min(50,addN+${Number(d.d) || 0}));renderAdd()`);
+    else if (a === "addAs") cev(`if(addAsk){addSel.set(addAsk,${JSON.stringify(d.role)});addAsk=null;renderAdd()}`);
+    else if (a === "addAskNo") cev(`addAsk=null;renderAdd()`);
+    else return;
+    mzAddPaint();
+  } catch (err) { console.warn("mzAdd", err); toast("Le Carnet n'a pas répondu."); }
+});

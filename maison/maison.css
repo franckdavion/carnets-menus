@@ -3678,3 +3678,29 @@ dialog.sheet .cat-filters{gap:6px}
 dialog.sheet .cat-filters .chip{min-height:40px;padding:6px 12px;font-size:14px}
 .cat-quick{margin-top:12px}
 @media (min-width:700px){#catBody .cat-list{display:grid;grid-template-columns:1fr 1fr}#catBody .cat-list .cat-row{border-top:1px solid var(--line)}}
+
+/* Ajouter une recette à un repas (même grille que le Carnet) */
+.mz-add{margin-top:8px}
+.mz-add-name{font-weight:800;margin:6px 0 10px}
+.mz-add .pref-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.mz-add .ctl{display:flex;align-items:center;gap:10px;flex:none}
+.mz-add .ctl .n{min-width:2ch;text-align:center;font-weight:800}
+.mz-add .step{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--soft);font-size:20px}
+.mz-add .step:disabled{opacity:.4}
+.mz-add .chips{margin:6px 0 12px}
+.mz-add .agrid{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,1fr);gap:6px;align-items:stretch}
+.mz-add .ad{font-size:13px;font-weight:700;padding-top:10px}
+.mz-add .as{border:1px solid var(--line);background:var(--soft);border-radius:10px;padding:8px;text-align:left;font:inherit;font-size:14px;font-weight:700;color:var(--ink);min-width:0;min-height:52px}
+.mz-add .as small{display:block;font-size:12px;font-weight:400;color:var(--muted);overflow-wrap:anywhere}
+.mz-add .as.on{border:2px solid var(--accent);box-shadow:0 0 10px rgba(84,169,255,.55)}
+.mz-add .as.on small{color:var(--ink)}
+.mz-add .as.dis{opacity:.4}
+.mz-add .as.ask{border:2px dashed var(--accent)}
+.mz-add .aask{grid-column:1/-1;border:1px solid var(--accent);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.mz-add .aask b{font-size:14px}
+.mz-add .aask .btn{text-align:left;justify-content:flex-start;min-height:44px}
+.mz-add .aask .btn:disabled{opacity:.45}
+.mz-add .aask small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+.mz-add-done{margin:0 0 8px;padding-left:20px}
+.mz-add-note{flex:1 0 100%;margin:0 0 8px;text-align:center;font-weight:700;color:var(--hot)}
+@media (max-width:360px){.mz-add .agrid{grid-template-columns:38px minmax(0,1fr) minmax(0,1fr)}}

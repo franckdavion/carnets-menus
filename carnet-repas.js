@@ -776,25 +776,35 @@ function renderAdd(){
   $("#addGrid").innerHTML=DAYS.map((d,i)=>{const row=`<span class="ad">${d.slice(0,3)} ${addDays(ws,i).getDate()}</span>${cell(d,i,"midi")}${cell(d,i,"soir")}`;
     return row+(addAsk&&addAsk.startsWith(addWeek+"#"+d+"|")?ask():"");}).join("");
   const[add,rem]=addChanges();
-  $("#addOk").textContent=add||rem?[add?`Ajouter ${add} repas aux courses`:"",rem?`retirer de ${rem}`:""].filter(Boolean).join(", "):"Touchez un ou plusieurs repas";
+  $("#addOk").textContent=add||rem?[add?`Ajouter à ${add} repas`:"",rem?`retirer de ${rem}`:""].filter(Boolean).join(", "):"Touchez un ou plusieurs repas";
   $("#addOk").disabled=!(add||rem);
 }
+// un plat déjà dans les courses ne se décoche pas ici
+const addLocked=key=>{const[w,k]=key.split("#"),s=((menu.weeks||{})[w]||{})[k];return !!(s&&s.lock&&addInit.get(key)==="main"&&addSel.get(key)==="main");};
+const ADD_LOCKED_MSG="Ce repas est dans les courses : retirez-le d'abord des courses";
 function addCellTap(key){
+  if(addLocked(key)){toast(ADD_LOCKED_MSG);return;}
   if(addSel.has(key)){addSel.delete(key);addAsk=null;renderAdd();return;}
   const[w,k]=key.split("#"),s=((menu.weeks||{})[w]||{})[k];
   if(!slotUsed(s)){addSel.set(key,addRole);addAsk=null;}else addAsk=addAsk===key?null:key; // a planned meal: ask what to do
   renderAdd();
 }
+// ce qui était réglé pour l'ancien plat (nom, ingrédients ajustés, état) ne suit pas le nouveau
+function dropDishDetails(s){for(const f of["label","ingCustom","ingCustomPeople","noIng","ingEvt","ingClk","mealState","stAt","shopBought","keep"])delete s[f];}
 function applyAdd(){
-  let n=0;
+  let n=0;const at=Date.now();
+  const empty=(wk,k)=>{if(typeof stampRemovedSlot==="function")stampRemovedSlot(wk,k);else delete wk[k];};
   for(const key of new Set([...addInit.keys(),...addSel.keys()])){const was=addInit.get(key),now=addSel.get(key);
-    if(was===now){if(now==="main"&&addN!==addN0){const[w,k]=key.split("#"),s=(menu.weeks[w]||{})[k];if(s){s.n=addN;n++;}}continue;}
+    if(was===now){if(now==="main"&&addN!==addN0){const[w,k]=key.split("#"),s=(menu.weeks[w]||{})[k];if(s){s.n=addN;s.edAt=at;n++;}}continue;}
     const[w,k]=key.split("#");menu.weeks[w]=menu.weeks[w]||{};const wk=menu.weeks[w];
     if(was&&wk[k]){const s=wk[k];
-      if(was==="main"){if(!s.lock){if(hasSide(s))delete s.id;else delete wk[k];}}
-      else{delete s[ROLE_FIELD[was]];if(!slotUsed(s))delete wk[k];}}
-    if(now){const s=wk[k]||{};
-      wk[k]=Object.assign({n:addN},s,{[ROLE_FIELD[now]]:addId});if(now==="main"&&(wk[k].left||wk[k].note)){delete wk[k].left;delete wk[k].note;delete wk[k].keep;}if(now==="main"||!slotUsed(s))wk[k].n=addN;n++;} // a starter or dessert joins the meal's own number of people
+      if(was==="main"){if(!s.lock){if(hasSide(s)){delete s.id;dropDishDetails(s);s.edAt=at;}else empty(wk,k);}}
+      else{delete s[ROLE_FIELD[was]];s.edAt=at;if(!slotUsed(s))empty(wk,k);}}
+    if(now){const s=wk[k]&&!wk[k].__removed?wk[k]:null; // un repas retiré repart de zéro
+      const next=Object.assign({n:addN},s||{},{[ROLE_FIELD[now]]:addId,edAt:at});
+      if(now==="main"){if(s&&s.id!==addId)dropDishDetails(next);if(next.left||next.note){delete next.left;delete next.note;delete next.keep;}}
+      if(now==="main"||!slotUsed(s))next.n=addN; // a starter or dessert joins the meal's own number of people
+      wk[k]=next;n++;}
   }
   $("#addSheet").hidden=true;addAsk=null;if(addId===ideaId)ideaId=null;render();saveMenu();
   document.querySelectorAll(`#frOut [data-act=toggle][data-id="${addId}"]`).forEach(x=>{const on=onMenu(addId);x.classList.toggle("on",on);x.textContent=on?"✓ Au menu":"+ Menu";});
