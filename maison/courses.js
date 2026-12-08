@@ -1448,7 +1448,7 @@ function cxHistSheet(i) {
     openSheet("Courses précédentes", trips.length
       ? `<p class="muted small" style="margin:4px 0 10px">Les sorties enregistrées quand vous tapez « Courses terminées ». Consulter ne change pas la liste actuelle.</p>
         <div class="list">${trips.map((t, ti) => `<button type="button" class="cx-item cx-hist-row" data-act="cxHistSee" data-i="${ti}">
-          <span class="nm"><strong>${esc(cxHistLabel(t.d))}</strong><span class="cx-from">${t.got.length} article${t.got.length > 1 ? "s" : ""} acheté${t.got.length > 1 ? "s" : ""}${t.miss.length ? ` · ${t.miss.length} non trouvé${t.miss.length > 1 ? "s" : ""}` : ""}</span></span>
+          <span class="nm"><strong>${esc(cxHistLabel(t.d))}</strong><span class="cx-from">${t.got.length} article${t.got.length > 1 ? "s" : ""} acheté${t.got.length > 1 ? "s" : ""}${t.miss.length ? ` · ${t.miss.length} non coché${t.miss.length > 1 ? "s" : ""}` : ""}</span></span>
         </button>`).join("")}</div>`
       : `<p class="muted">Aucune sortie enregistrée pour l’instant. Terminez une liste une première fois pour la retrouver ici.</p>`);
     return;
@@ -1463,7 +1463,7 @@ function cxHistSheet(i) {
   }).join("");
   openSheet(cxHistLabel(t.d), `<p class="muted small" style="margin:4px 0 8px">${t.got.length} article${t.got.length > 1 ? "s" : ""} acheté${t.got.length > 1 ? "s" : ""}. Lecture seule.</p>
     ${blocks || `<p class="muted">Aucun article acheté ce jour-là.</p>`}
-    ${t.miss.length ? `<p class="muted small" style="margin-top:12px">Non trouvé : ${esc(t.miss.join(", "))}</p>` : ""}
+    ${t.miss.length ? `<p class="muted small" style="margin-top:12px">Non coché : ${esc(t.miss.join(", "))}</p>` : ""}
     <div class="sheet-sticky btns"><button class="btn" type="button" data-act="cxHist">← Toutes les sorties</button>
       <button class="btn primary" type="button" data-act="cxHistReuse" data-i="${Number(i)}">Remettre dans la liste</button></div>`);
 }
@@ -1585,7 +1585,7 @@ VIEWS.courses = function () {
   const tick = i => `<span class="box">${I.tick}</span>`;
   const row = (i, ref) => `<div class="cx-item ${i.on ? "done" : ""}" data-mz-shop-name="${esc(String(i.n || i.t || "").trim().toLocaleLowerCase("fr"))}">
       <button type="button" class="cx-tick" data-act="cxTick" data-v="${esc(ref)}" aria-pressed="${i.on}" aria-label="${i.on ? "Retirer du caddie" : "Dans le caddie"} : ${esc(i.n || i.t)}">${tick(i)}</button>
-      <span class="nm"><button type="button" class="cx-emoji-edit" data-act="cxEmojiEdit" data-n="${esc(i.n || i.t)}" aria-label="Changer l’emoji de ${esc(i.n || i.t)}" title="Changer l’emoji"><span class="cx-ingredient-emoji" aria-hidden="true">${cxProductEmoji(i.n || i.t)}</span></button><button type="button" class="cx-name" data-act="cxMove" data-ref="${esc(ref)}" data-n="${esc(i.n || i.t)}" data-r="${esc(i.r || "")}" title="Appui long : modifier · appui court : rayon">${esc(i.n || i.t)}</button>${i.miss && !i.on ? `<span class="cx-miss">Pas trouvé le ${esc(cxShort(i.miss))}</span>` : ""}${cxFromHtml(i.from)}</span>
+      <span class="nm"><button type="button" class="cx-emoji-edit" data-act="cxEmojiEdit" data-n="${esc(i.n || i.t)}" aria-label="Changer l’emoji de ${esc(i.n || i.t)}" title="Changer l’emoji"><span class="cx-ingredient-emoji" aria-hidden="true">${cxProductEmoji(i.n || i.t)}</span></button><button type="button" class="cx-name" data-act="cxMove" data-ref="${esc(ref)}" data-n="${esc(i.n || i.t)}" data-r="${esc(i.r || "")}" title="Appui long : modifier · appui court : rayon">${esc(i.n || i.t)}</button>${cxFromHtml(i.from)}</span>
       ${i.qt ? `<span class="q">${esc(i.qt)}</span>` : ""}
       ${i.on ? "" : ref.startsWith("k:") ? `<button type="button" class="cx-have" data-act="cxHave" data-v="${esc(i.key)}">J'ai déjà</button>` : `<button type="button" class="cx-x" data-act="cxRmX" data-v="${i.ix}" aria-label="Retirer ${esc(i.t)}">✕</button>`}
     </div>`;
@@ -1638,7 +1638,7 @@ VIEWS.courses = function () {
     out += `<p class="group-h">Dans le caddie (${done.length})</p><div class="list">${done.join("")}</div>`;
     const left = todo.length + todoX.length;
     out += cxFinishAsk
-      ? `<div class="card" style="margin-top:12px"><strong>${done.length} article${done.length > 1 ? "s" : ""} acheté${done.length > 1 ? "s" : ""}</strong>${left ? `, ${left} non trouvé${left > 1 ? "s" : ""} (${left > 1 ? "ils restent" : "il reste"} dans la liste)` : ""}. Terminer les courses ?
+      ? `<div class="card" style="margin-top:12px"><strong>${done.length} article${done.length > 1 ? "s" : ""} acheté${done.length > 1 ? "s" : ""}</strong>${left ? `, ${left} non coché${left > 1 ? "s" : ""} (${left > 1 ? "ils restent" : "il reste"} dans la liste)` : ""}. Terminer les courses ?
           <div class="btns"><button class="btn primary" data-act="cxFinishYes">Oui, terminer</button><button class="btn" data-act="cxFinishNo">Pas encore</button></div></div>`
       : `<div class="btns"><button class="btn primary block" data-act="cxFinish">Courses terminées</button></div>
          <p class="muted small" style="margin-top:6px">Ce qui est coché sort de la liste. Le reste est gardé pour la prochaine fois.</p>`;

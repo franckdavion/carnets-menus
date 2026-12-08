@@ -376,7 +376,8 @@
         const now = mzShopNow();
         const trusted = shopProjectionTrusted(now);
         if (trusted) {
-          cmNoteShopDiff(P.shopSnap || [], now, {
+          const sent = await shopSnapWithoutMissing(sb, cloud.owner || uid, P.shopSnap, now, P.lastShopRows);
+          cmNoteShopDiff(sent, now, {
             keepCarnet: !shopProjectionTrusted(P.shopSnap),
             allowCarnetRemove: shopProjectionTrusted(P.shopSnap)
           });
@@ -402,6 +403,31 @@
 
   /* Catalogue / « En plus » : the household list is shopping_items. Write immediately so a later
      cloud merge of user_state cannot drop a product that never reached the DB. */
+  /* Une ligne calculée mais absente de la liste partagée (envoi manqué une fois) doit repartir : on la retire du
+     « déjà envoyé ». Seulement si le serveur est d'accord sur les repas en courses, pour ne jamais faire revenir un repas retiré ailleurs.
+     Les retraits volontaires (✕, vider la liste) restent protégés par cmNoteShopDiff. */
+  function shopMealsOnList(m) {
+    const out = [];
+    for (const [wk, slots] of Object.entries((m && m.weeks) || {})) {
+      for (const [k, s] of Object.entries(slots || {})) {
+        if (!s || s.__removed || !(s.lock || s.mealState === "En courses")) continue;
+        const day = ymd(addDays(parseYmd(wk), Math.max(0, DAYS.indexOf(String(k).split("|")[0]))));
+        if (day < ymd(new Date())) continue;
+        out.push([wk, k, s.id || "", s.entree || "", s.dessert || "", s.n || "", [].concat(s.noIng || []).sort()]);
+      }
+    }
+    return JSON.stringify(out.sort((a, b) => (a[0] + a[1] < b[0] + b[1] ? -1 : 1)));
+  }
+  async function shopSnapWithoutMissing(sb, uid, snap, now, rows) {
+    const onServer = k => (rows || []).some(r => { const s = String((r && r.source) || ""); return s === k || s.startsWith(k + "#"); });
+    const missing = new Set((now || []).map(i => String((i && i.k) || ""))
+      .filter(k => k.startsWith("carnet:") && !(menu.checked || {})[k.slice(7)] && !onServer(k)));
+    if (!missing.size || !Array.isArray(snap)) return snap || [];
+    const { data, error } = await sb.from("user_state").select("menu").eq("user_id", uid).maybeSingle();
+    const remote = data && data.menu && data.menu.menu;
+    if (error || !remote || remote.shopHold || shopMealsOnList(remote) !== shopMealsOnList(menu)) return snap;
+    return snap.filter(i => !missing.has(String((i && i.k) || "")));
+  }
   function shopProjectionTrusted(list) {
     return !!(list && list.complete && list.calculated && !list.blocked && !list.recipesPending);
   }

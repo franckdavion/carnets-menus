@@ -22,17 +22,15 @@ function renderShop(items,extras,ids){
   const groups=RAYONS.map(ry=>({ry,its:items.filter(i=>aisleOf(i)===ry).sort((a,b)=>a.n.localeCompare(b.n,"fr"))})).filter(g=>g.its.length);
   const drive=(n,ref)=>!curDrive()?"":`<a class="drive" href="${driveUrl(n)}" target="_blank" rel="noopener" data-act="driveGo" data-ref="${esc(ref)}" aria-label="Chercher ${esc(n)} sur ${esc((curDrive()||{n:""}).n)}">Drive ↗</a>`;
   const cartBtn=ref=>`<button type="button" class="have on" data-act="cartUndo" data-ref="${esc(ref)}" aria-label="Retirer du panier">Au panier ✓</button>`;
-  /* Au-delà de deux semaines, « Pas trouvé » ne renseigne plus : on ne l'affiche pas. */
-  const missTag=d=>d&&d>=ymd(addDays(new Date(),-14))?`<span class="miss">Pas trouvé le ${esc(shortDate(parseYmd(d)))}</span>`:"";
   let h=groups.map(g=>`<div class="rayon"><div class="rayon-h"><h4>${esc(g.ry)}</h4><button type="button" class="link" data-act="haveRayon" data-r="${esc(g.ry)}">J'ai tout ce rayon</button></div>${g.its.map(i=>
 {const inCart=!!menu.checked[i.key];return`<div class="item${inCart?" done":""}" style="cursor:default"><span class="ing-slot">${IngredientEmoji.html(i.n)}</span>
-      <span class="nm">${esc(i.n)} ${inCart?"":drive(i.n,"k:"+i.key)}${missTag((menu.missed||{})[i.key])}${i.from.length?`<span class="from">Pour : ${esc(typeof shopFromJoin==="function"?shopFromJoin(i.from):i.from.join(" · "))}</span>`:""}</span><span class="q">${esc(fmt(i.q,i.u))}</span>${inCart?cartBtn("k:"+i.key):`<button type="button" class="have" data-act="haveIt" data-k="${esc(i.key)}" aria-label="J'ai déjà ${esc(i.n)}">J'ai déjà</button>`}<button type="button" class="x it-del" data-act="shopDel" data-k="${esc(i.key)}" aria-label="Effacer ${esc(i.n)} de la liste">✕</button></div>`;}).join("")}</div>`).join("");
+      <span class="nm">${esc(i.n)} ${inCart?"":drive(i.n,"k:"+i.key)}${i.from.length?`<span class="from">Pour : ${esc(typeof shopFromJoin==="function"?shopFromJoin(i.from):i.from.join(" · "))}</span>`:""}</span><span class="q">${esc(fmt(i.q,i.u))}</span>${inCart?cartBtn("k:"+i.key):`<button type="button" class="have" data-act="haveIt" data-k="${esc(i.key)}" aria-label="J'ai déjà ${esc(i.n)}">J'ai déjà</button>`}<button type="button" class="x it-del" data-act="shopDel" data-k="${esc(i.key)}" aria-label="Effacer ${esc(i.n)} de la liste">✕</button></div>`;}).join("")}</div>`).join("");
 
   const extraAisle=x=>typeof shopResolveAisle==="function"?shopResolveAisle(x.t,"Divers"):"Divers";
   if(extras.length){
     const byRy=RAYONS.map(ry=>({ry,its:extras.map((x,ix)=>({x,ix})).filter(p=>extraAisle(p.x)===ry)})).filter(g=>g.its.length);
     h+=byRy.map(g=>`<div class="rayon"><h4>${esc(g.ry)}</h4>${g.its.map(({x,ix})=>`<div class="item${x.done?" done":""}" style="cursor:default"><span class="ing-slot">${IngredientEmoji.html(x.t)}</span>
-      <span class="nm">${esc(x.t)} ${x.done?"":drive(x.t,"x:"+ix)}${missTag(x.missed)}</span><span></span>${x.done?cartBtn("x:"+ix):`<button type="button" class="x" data-act="rmX" data-i="${ix}" aria-label="Retirer ${esc(x.t)}">✕</button>`}</div>`).join("")}</div>`).join("");
+      <span class="nm">${esc(x.t)} ${x.done?"":drive(x.t,"x:"+ix)}</span><span></span>${x.done?cartBtn("x:"+ix):`<button type="button" class="x" data-act="rmX" data-i="${ix}" aria-label="Retirer ${esc(x.t)}">✕</button>`}</div>`).join("")}</div>`).join("");
   }
   const clr=`<div class="shop-clear">${shopClearAsk?`<span>Vider toute la liste ? Les repas restent au menu, à rajouter aux courses.</span><button type="button" class="btn danger" data-act="shopClearYes">Oui, vider</button><button type="button" class="btn ghost" data-act="shopClearNo">Non</button>`:`<button type="button" class="btn ghost" data-act="shopClear">🗑️ Vider la liste</button>`}</div>`;
   el.innerHTML=hint+clr+xrHtml+h+hvHtml;
@@ -57,7 +55,7 @@ function renderStore(){
   $("#storeList").innerHTML=h;
   if(typeof cm96PaintAlert==="function") cm96PaintAlert();
   $("#storeEnd").innerHTML=!rows.length?"":finishAsk
-    ?`<p style="margin:0"><strong>${done.length} article${done.length>1?"s":""} acheté${done.length>1?"s":""}</strong>${todo.length?`, ${todo.length} non trouvé${todo.length>1?"s":""} (${todo.length>1?"ils restent":"il reste"} dans la liste)`:""}. Terminer les courses ?</p>
+    ?`<p style="margin:0"><strong>${done.length} article${done.length>1?"s":""} acheté${done.length>1?"s":""}</strong>${todo.length?`, ${todo.length} non coché${todo.length>1?"s":""} (${todo.length>1?"ils restent":"il reste"} dans la liste)`:""}. Terminer les courses ?</p>
        <div class="row"><button type="button" class="btn primary" data-act="finishYes">Oui, terminer</button><button type="button" class="btn ghost" data-act="finishNo">Pas encore</button></div>`
     :`<button type="button" class="btn primary" data-act="finishAsk" ${done.length?"":"disabled"}>Courses terminées</button><span class="muted" style="font-size:12px">${done.length?"Ce qui est coché sort de la liste et va dans l'historique. Le reste est gardé pour la prochaine fois.":"Cochez ce que vous mettez dans le caddie."}</span>`;
 }
@@ -296,7 +294,7 @@ function renderTrips(){
   const tr=menu.trips||[];
   $("#tripList").innerHTML=tr.length?`<details class="field" style="margin-top:8px"><summary class="label" style="cursor:pointer">Courses précédentes (${tr.length})</summary>${tr.map((t,ti)=>`<details class="trip"><summary>${esc(parseYmd(t.d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"short"}))} · ${t.got.length} article${t.got.length>1?"s":""}</summary>
       ${RAYONS.map(ry=>{const its=t.got.filter(x=>x.r===ry);return its.length?`<div class="rayon"><h4>${esc(ry)}</h4>${its.map(x=>`<div class="item" style="cursor:default"><span class="dot"></span><span class="nm">${esc(x.n)}</span><span class="q">${esc(x.q)}</span><span></span></div>`).join("")}</div>`:"";}).join("")}
-      ${t.miss.length?`<p class="muted" style="font-size:13px;margin:8px 0 0">Non trouvé : ${esc(t.miss.join(", "))}</p>`:""}
+      ${t.miss.length?`<p class="muted" style="font-size:13px;margin:8px 0 0">Non coché : ${esc(t.miss.join(", "))}</p>`:""}
       <button type="button" class="link" data-act="tripReuse" data-i="${ti}" style="margin-top:8px">Remettre dans la liste</button></details>`).join("")}</details>`:"";
 }
 
