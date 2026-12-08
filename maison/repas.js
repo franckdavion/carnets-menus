@@ -690,6 +690,24 @@ function rSpeakPersistOk(msg, kind) {
   }
   if (msg) toast(msg, null, null, null, kind);
 }
+/* Feuille refermée dès que le changement est posé sur l'appareil (hors ligne : elle reste ouverte et l'explique). */
+async function rPersistAndClose(msg, kind) {
+  const online = !(typeof mzCloudFirst !== "undefined" && mzCloudFirst && mzCloudFirst.canWriteMetier && !mzCloudFirst.canWriteMetier());
+  if (online) {
+    rClearSheetStack();
+    closeSheet();
+    softRender();
+  }
+  const ok = await carnetPersistSlot(msg, kind, { quiet: true });
+  if (ok) {
+    if (!online) { rClearSheetStack(); closeSheet(); }
+    rSpeakPersistOk(msg, kind);
+    return;
+  }
+  const expl = mzFlushErrorToast(window.mzFlushLastErr);
+  if (!online && typeof mzSheetAlert === "function") mzSheetAlert(expl);
+  toast(expl);
+}
 let rGMealT = null, rGMealBusy = false, rGMealEmptyN = 0, rGMealStatus = null;
 function rScheduleGoogleMeals() {
   if (typeof mzGMealCoolActive === "function" ? mzGMealCoolActive() : (typeof mzPushGoogleMeals === "function" && mzPushGoogleMeals.coolUntil && Date.now() < mzPushGoogleMeals.coolUntil)) return;
@@ -2686,7 +2704,9 @@ function rPickSheet(title) {
   const h = rPickWebHrefs("");
   openMealSheet(title || label, `<p class="muted small" style="margin-top:6px">${label}</p>
     ${p.role === "main" ? `<div class="btns" style="margin-top:4px"><button class="btn primary" data-act="rReroll" data-v="${esc(p.k)}">✨ Laisser le Carnet choisir</button><button class="btn" data-act="rLeft" data-v="${esc(p.k)}">🥡 Restes</button><button class="btn" data-act="rNote" data-v="${esc(p.k)}">✏️ Noter un repas</button></div>` : ""}
-    <details class="card" style="margin-top:14px;padding:10px 12px" open><summary style="font-weight:700;cursor:pointer">Importer depuis Internet</summary>
+    <p class="muted small" id="rPickHead" style="margin:12px 0 0">Ou choisir dans mes recettes</p>
+    <input class="input" id="rPickF" type="search" placeholder="🔍 Chercher dans mes recettes" autocomplete="off" style="margin-top:6px;width:100%;box-sizing:border-box">
+    <details class="card" style="margin-top:14px;padding:10px 12px"><summary style="font-weight:700;cursor:pointer">Importer depuis Internet</summary>
       <p class="muted small" style="margin:8px 0 0">Tapez un plat, ouvrez Marmiton, 750g ou Jow, puis copiez le lien de la recette.</p>
       <input class="input" id="rPickQ" type="search" placeholder="Ex. gratin courgettes" autocomplete="off" style="margin-top:8px">
       <div class="btns" style="margin-top:8px">
@@ -2698,9 +2718,7 @@ function rPickSheet(title) {
       <textarea id="rPickLinks" class="input" rows="2" placeholder="https://… ou texte de la recette" style="margin-top:8px;width:100%;box-sizing:border-box"></textarea>
       <div class="btns" style="margin-top:8px"><button type="button" class="btn primary" data-act="rPickImport" data-v="${esc(p.k)}">Importer et placer ici</button></div>
       <p class="muted small" id="rPickImportMsg" style="margin:6px 0 0;min-height:1.2em"></p></details>
-    <p class="muted small" style="margin:12px 0 0">Ou choisir dans mes recettes</p>
-    <input class="input" id="rPickF" type="search" placeholder="🔍 Chercher dans mes recettes" autocomplete="off" style="margin-top:6px;width:100%;box-sizing:border-box">
-    <div class="list" id="rPickList" style="margin-top:10px">${rPickList("")}</div>`);
+    <div class="list" id="rPickList" style="margin-top:10px;min-height:70vh">${rPickList("")}</div>`);
 }
 async function rPickImport(k) {
   if (!rPick || rPick.k !== k || !CK.ready) { toast("Le Carnet charge encore les recettes…"); return; }
@@ -2736,19 +2754,28 @@ async function rPickImport(k) {
     if (msgEl) msgEl.textContent = "Le Carnet n'a pas répondu.";
   }
 }
+/* Recherche de recettes : « poulet curry » trouve « Curry de poulet », « boeuf » trouve « Bœuf ». */
+function mzSearchFold(x) {
+  return String(x || "").toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+function mzSearchTerms(q) {
+  const words = mzSearchFold(q).split(" ").filter(Boolean);
+  const kept = words.filter(w => !["a", "au", "aux", "d", "de", "des", "du", "en", "et", "l", "la", "le", "les"].includes(w));
+  return (kept.length ? kept : words).map(w => (w.length > 3 ? w.replace(/[sx]$/, "") : w));
+}
 function rPickList(q) {
   const role = rPick.role;
-  const all = cj(`(()=>{const q=${JSON.stringify(q.trim().toLowerCase())},role=${JSON.stringify(role)},fold=x=>String(x||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
-    const qq=fold(q);
+  const terms = mzSearchTerms(q);
+  const all = cj(`(()=>{const T=${JSON.stringify(terms)},role=${JSON.stringify(role)},fold=${mzSearchFold.toString()};
     return Object.entries(recipes).filter(([id,r])=>{if(!r||r.linkOnly)return false;
-      if(qq)return fold(r.name).includes(qq);   /* en cherchant : toutes les recettes */
+      if(T.length){const hay=" "+fold(r.name);return T.every(t=>hay.includes(" "+t));}   /* en cherchant : toutes les recettes */
       const c=catsOf(r);return role==="main"?canMain(r):role==="entree"?(c.includes("Entrée")||c.includes("Soupe")):c.includes("Dessert");})
     .sort((a,b)=>(b[1].fav?1:0)-(a[1].fav?1:0)||String(a[1].name).localeCompare(String(b[1].name),"fr"))
     .map(([id,r])=>({id,n:r.name,f:!!r.fav,t:r.time||0,c:r.cat||""}));})()`);
   const list = all.slice(0, 300);
   const rows = list.map(r => `<button class="row" data-act="rPut" data-v="${esc(r.id)}"><span class="main"><span class="t">${r.f ? "★ " : ""}${esc(r.n)}</span><span class="m">${esc(r.c)}${r.t ? " · " + r.t + " min" : ""}</span></span></button>`).join("");
   const more = all.length > list.length ? `<p class="muted small" style="padding:8px 14px">${all.length - list.length} autres : précise la recherche.</p>` : "";
-  const hint = !q.trim() ? `<p class="muted small" style="padding:4px 14px">${all.length} recettes proposées pour ce choix. Tape un nom pour chercher dans toutes tes recettes.</p>` : `<p class="muted small" style="padding:4px 14px">${all.length} recette(s) trouvée(s) dans tout le carnet.</p>`;
+  const hint = !q.trim() ? `<p class="muted small" style="padding:4px 14px">${all.length} recettes proposées pour ce choix. Tape un nom pour chercher dans toutes tes recettes.</p>` : all.length ? `<p class="muted small" style="padding:4px 14px">${all.length} recette(s) trouvée(s) dans tout le carnet.</p>` : "";
   return hint + (rows || `<p class="muted" style="padding:14px">Aucune recette ne correspond.</p>`) + more;
 }
 
@@ -3195,9 +3222,12 @@ document.addEventListener("click", async e => {
       carnetSave(`${n} repas validé${n > 1 ? "s" : ""} : les ingrédients partent dans les courses.`, "courses"); break;
     }
     case "rReroll": {
-      const out = cj(`(()=>{const k=${JSON.stringify(v)},s=W()[k];const r=typeof nextIdea==="function"?nextIdea(k):{id:bestFor(k,s&&s.id?[s.id]:[])||"",cycled:false};if(!r.id)return r;W()[k]=Object.assign({},s||{},{id:r.id,n:s&&s.n?s.n:menu.people});if(W()[k].left||W()[k].note){delete W()[k].left;delete W()[k].note;delete W()[k].keep;}return r;})()`);
-      rClearSheetStack(); closeSheet(); if (!out || !out.id) { toast("Pas d'autre recette possible avec ces réglages."); break; }
-      carnetSave(); mealSlotSheet(v);
+      const out = cj(`(()=>{const k=${JSON.stringify(v)},s=W()[k];const r=typeof nextIdea==="function"?nextIdea(k):{id:bestFor(k,s&&s.id?[s.id]:[])||"",cycled:false};if(!r.id)return r;W()[k]=Object.assign({},s||{},{id:r.id,n:s&&s.n?s.n:menu.people,edAt:Date.now()});delete W()[k].__removed;delete W()[k].rmAt;if(W()[k].left||W()[k].note){delete W()[k].left;delete W()[k].note;delete W()[k].keep;}return r;})()`);
+      if (!out || !out.id) { toast("Pas d'autre recette possible avec ces réglages."); break; }
+      const applied = mzApplyPickedRecipe(v, out.id);
+      rClearSheetStack(); closeSheet(); mealSlotSheet(v);
+      try { await applied; } catch (err) { console.warn("rReroll", err); }
+      carnetSave(); mzFlushSharedMenu(); mzRefreshCoursesPaint();
       if (out.cycled) toast("Toutes les recettes compatibles ont été proposées : nouveau cycle.");
       break;
     }
@@ -3465,8 +3495,13 @@ document.addEventListener("submit",async e => {
   } finally { if (typeof mzUx !== "undefined") mzUx.unguardForm(f); }
 });
 
+function rPickShowResults() {
+  const head = $("#rPickHead");
+  if (head) head.scrollIntoView({ block: "start" });
+}
+document.addEventListener("focusin", e => { if (e.target.id === "rPickF") setTimeout(rPickShowResults, 250); });
 document.addEventListener("input", e => {
-  if (e.target.id === "rPickF" && rPick) $("#rPickList").innerHTML = rPickList(e.target.value);
+  if (e.target.id === "rPickF" && rPick) { $("#rPickList").innerHTML = rPickList(e.target.value); rPickShowResults(); }
   if (e.target.id === "rPickQ" && rPick) {
     $("#rPickList").innerHTML = rPickList(e.target.value);
     rPickWebLinks();
@@ -3496,16 +3531,7 @@ document.addEventListener("submit", async e => {
         return;
       }
       rSyncPlanFromCarnet();
-      const ok = await carnetPersistSlot(msg, "courses", { quiet: true });
-      if (!ok) {
-        const expl = mzFlushErrorToast(window.mzFlushLastErr);
-        if (typeof mzSheetAlert === "function") mzSheetAlert(expl);
-        toast(expl);
-        return;
-      }
-      rClearSheetStack();
-      closeSheet();
-      rSpeakPersistOk(msg, "courses");
+      await rPersistAndClose(msg, "courses");
     } else {
       const fd = Object.fromEntries(new FormData(f).entries()), days = {};
       for (const d of RDAYS) if (fd["st-" + d]) days[d] = fd["st-" + d];
@@ -3517,16 +3543,7 @@ document.addEventListener("submit", async e => {
         closeSheet();
         return;
       }
-      const ok = await carnetPersistSlot("Réglages enregistrés.", null, { quiet: true });
-      if (!ok) {
-        const expl = mzFlushErrorToast(window.mzFlushLastErr);
-        if (typeof mzSheetAlert === "function") mzSheetAlert(expl);
-        toast(expl);
-        return;
-      }
-      rClearSheetStack();
-      closeSheet();
-      rSpeakPersistOk("Réglages enregistrés.");
+      await rPersistAndClose("Réglages enregistrés.");
     }
   } catch (err) {
     console.warn("feuille repas", err);
