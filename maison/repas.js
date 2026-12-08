@@ -1917,9 +1917,8 @@ function mzRecipePhoto(r) {
       if (s) return s;
     }
   } catch (_) {}
-  const cloud = mzRecipePhotoUrlFromRow(r);
-  if (cloud) return cloud;
-  return r.image || "";
+  if (r.image) return r.image;
+  return mzRecipePhotoUrlFromRow(r);
 }
 function mzHydrateRecipesFromBook() {
   if (!CK.ready) return;
@@ -2161,11 +2160,7 @@ function mzSlotPhoto(id) {
   } catch (_) {}
   const book = mzBookRecipe(id);
   const fromBook = mzRecipePhoto(book);
-  if (fromBook) return fromBook;
-  const priv = S.carnetPlan && S.carnetPlan.priv && (S.carnetPlan.priv[id] || S.carnetPlan.priv["c-" + id]);
-  if (priv && priv.pick && priv.pick.u) return priv.pick.u;
-  if (priv && priv.autoPick) return priv.autoPick;
-  return "";
+  return fromBook || "";
 }
 function mealSlotSheet(k) {
   rClearSheetStack();

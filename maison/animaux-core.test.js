@@ -67,8 +67,7 @@ assert.ok(!core.isBot("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)"))
 
 const token = core.newToken();
 assert.ok(/^[a-f0-9]{24}$/.test(token));
-assert.strictEqual(core.medalUrl("https://carnets-menus.vercel.app", token), "https://carnets-menus.vercel.app/a/" + token);
-assert.strictEqual(core.medalUrl("https://carnets-menus-abc-franckdavion.vercel.app", token), "https://carnets-menus.vercel.app/a/" + token);
+assert.strictEqual(core.medalUrl("https://franckdavion.github.io/carnets-menus", token), "https://franckdavion.github.io/carnets-menus/a/" + token);
 assert.strictEqual(core.geoErrorMessage(1).toLowerCase().includes("refus"), true);
 assert.ok(core.geoManualLead("Bandy", true).includes("Bandy"));
 assert.ok(core.embeddedBrowserHint("Mozilla/5.0 Instagram").includes("Chrome"));
@@ -167,7 +166,7 @@ assert.ok(appJs.includes("mz_pet_event"));
 assert.ok(appJs.includes("mz-pet-deeplink"));
 assert.ok(appJs.includes("mzResumePendingPetDeepLink"));
 assert.ok(sw.includes("isMaisonClientUrl"));
-assert.ok(sw.includes('pathname.startsWith("/maison/")'));
+assert.ok(sw.includes("u.origin === s.origin && u.pathname.startsWith(s.pathname)"));
 assert.ok(!sw.includes('startsWith("https://carnets-menus.vercel.app")'));
 assert.ok(animauxJs.includes("petHighlightVisible"));
 assert.ok(animauxJs.includes("petJournalPlan"));
@@ -178,17 +177,17 @@ assert.ok(animauxJs.includes("return true"));
 function isMaisonClientUrl(href) {
   try {
     const u = new URL(href);
-    return u.origin === "https://carnets-menus.vercel.app" && u.pathname.startsWith("/maison/");
+    return u.origin === "https://franckdavion.github.io" && u.pathname.startsWith("/carnets-menus/maison/");
   } catch (_) { return false; }
 }
-assert.strictEqual(isMaisonClientUrl("https://carnets-menus.vercel.app/maison/"), true);
-assert.strictEqual(isMaisonClientUrl("https://carnets-menus.vercel.app/maison/index.html"), true);
-assert.strictEqual(isMaisonClientUrl("https://carnets-menus.vercel.app/"), false);
+assert.strictEqual(isMaisonClientUrl("https://franckdavion.github.io/carnets-menus/maison/"), true);
+assert.strictEqual(isMaisonClientUrl("https://franckdavion.github.io/carnets-menus/maison/index.html"), true);
+assert.strictEqual(isMaisonClientUrl("https://franckdavion.github.io/carnets-menus/"), false);
 assert.strictEqual(isMaisonClientUrl("https://chatgpt.com/"), false);
 const samplePet = "11111111-1111-4111-8111-111111111111";
 const sampleEv = "22222222-2222-4222-8222-222222222222";
 const q = new URLSearchParams({ v: "animaux", pet: samplePet, log: "1", event: sampleEv, logviews: "1" });
-const href = "https://carnets-menus.vercel.app/maison/?" + q.toString();
+const href = "https://franckdavion.github.io/carnets-menus/maison/?" + q.toString();
 const u = new URL(href);
 assert.strictEqual(u.searchParams.get("v"), "animaux");
 assert.strictEqual(u.searchParams.get("pet"), samplePet);
@@ -219,9 +218,8 @@ assert.strictEqual(parsePushSubscription(JSON.stringify(goodSub)).endpoint, good
 assert.strictEqual(parsePushSubscription({ endpoint: "x" }), null);
 assert.strictEqual(parsePushSubscription(null), null);
 
-const vercel = fs.readFileSync(path.join(__dirname, "../vercel.json"), "utf8");
-assert.ok(vercel.includes("/a/:token"));
-assert.ok(vercel.includes("/maison/animal.html"));
+const page404 = fs.readFileSync(path.join(__dirname, "../404.html"), "utf8");
+assert.ok(page404.includes("/maison/animal.html?token="));
 
 function petJournalPlanFixture(ev, highlightEvent, logViews, logOpen) {
   const showLogViews = () => logViews === "1";

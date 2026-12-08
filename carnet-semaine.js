@@ -198,7 +198,7 @@ function mealCard(d,i,m,lab){const k=slotKey(d,m),s=W()[k],r=s&&recipes[s.id],di
     :`<button type="button" class="mc mc-empty${m==="midi"&&menu.prefs.skip.includes(d)?" dim":""}" data-act="pick" data-k="${k}" data-slot="${k}"><span class="mc-m">${lab}</span><span class="mc-t">${m==="midi"&&menu.prefs.skip.includes(d)?"Pas à la maison · choisir":"+ Choisir un plat"}</span></button>`;
   const ph=r?rPhotoSrc(s.id):"",st=past?null:mealState(k,s,date),nut=r?slotNut(s):null;
   return`<button type="button" class="mc${past?" past":""}${s&&s.lock?" locked":""}" data-act="wcell" data-k="${k}" data-slot="${k}">
-    ${ph?`<img class="mc-ph" src="${esc(ph)}" alt=""${r&&!r.photo?` data-auto="${esc(s.id)}"`:""} loading="lazy">`:`<span class="mc-ph mc-noph">${lab==="Midi"?"☀️":"🌙"}</span>`}
+    ${ph?`<img class="mc-ph" src="${esc(ph)}" alt="" loading="lazy">`:`<span class="mc-ph mc-noph">${lab==="Midi"?"☀️":"🌙"}</span>`}
     <span class="mc-t"><span class="mc-m">${lab}</span><b>${esc(dish||"Plat à choisir")}${!r&&dish?` <span class="muted" style="font-size:.82em">· en cours de synchro</span>`:""} ${s.n?`<span class="muted" style="font-size:.82em;font-weight:500;white-space:nowrap">· 👥 ${s.n} pers.</span>`:""}</b>${side.length?`<small>${esc(side.join(" · "))}</small>`:""}
       ${r&&!past?`<small class="mc-info">${[showOn("nut")&&nut?esc(fmtNut(nut,true)):"",showOn("wine")?esc(drinkLine(r)):""].filter(Boolean).join(" · ")}${menu.prefs.dissoc?" "+dissocBadge(mealDissoc(s)):""}</small>`:""}</span>
     ${st?`<span class="cm-card-state cm-state-${CM_MEAL_STATES.indexOf(cmMealStatus(s))}">${esc(cmMealLabel(s))}</span>`:""}</button>`;}

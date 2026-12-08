@@ -553,7 +553,7 @@
     // Sans photo locale : clear uniquement une photo personnelle retirée.
     // Une URL enrichment-service/ (partagée) doit rester intacte même si hadP traîne.
     if (recipePhotoIsSharedServerPath(serverPath)) return { action: "skip" };
-    if (hadP || serverPath) return { action: "clear" };
+    if (hadP) return { action: "clear" }; /* jamais sur la seule présence côté serveur */
     return { action: "skip" };
   }
 

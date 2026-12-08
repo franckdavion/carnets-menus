@@ -498,6 +498,7 @@ async function cloudPull(){const sb=cloud.sb,uid=cloud.user.id;
     if(typeof cmAdoptRemote==="function") cmAdoptRemote(st.menu,st.menu_rev,st.updated_at);
   }
   // 2. the common book (only what changed since last time)
+  if(!LS.get("cm_photo_unique",false)){LS.set("cm_cloud_since","1970-01-01T00:00:00Z");LS.set("cm_photo_unique",true);}
   const since=LS.get("cm_cloud_since","1970-01-01T00:00:00Z");let rows=[],from=0;
   for(;;){const{data,error}=await sb.from("recipes_with_author").select("*").gt("updated_at",since).order("updated_at").range(from,from+999);if(error)throw error;rows=rows.concat(data||[]);if(!data||data.length<1000)break;from+=1000;}
   const H=LS.get("cm_cloudhash",{});let added=0;
@@ -505,7 +506,7 @@ async function cloudPull(){const sb=cloud.sb,uid=cloud.user.id;
     const id=x.legacy_id||("c-"+x.id),old=recipes[id],sh={};SHARED_F.forEach(k=>{if(x[k]!==null&&x[k]!==undefined)sh[k]=x[k];});
     if(!old)added++;
     const merged=typeof mergeRecipeShared==="function"?mergeRecipeShared(old||{createdAt:x.created_at},sh):Object.assign({},old||{createdAt:x.created_at},sh);
-    recipes[id]=Object.assign(merged,{cloudAuthor:x.author_id,cloudBy:x.author_pseudo||"",updatedAt:x.updated_at});
+    recipes[id]=Object.assign(merged,{cloudAuthor:x.author_id,cloudBy:x.author_pseudo||"",updatedAt:x.updated_at});if(!x.image)delete recipes[id].image;
     {let pp={};try{pp=x.photo_path?JSON.parse(x.photo_path):{};}catch(e){pp={p:x.photo_path};}const pub=k=>cloudRecipePhotoUrl(sb,k);
      if(pp.p)recipes[id].cloudPhoto=pub(pp.p);else delete recipes[id].cloudPhoto;if(pp.g)recipes[id].cloudPage=pub(pp.g);else delete recipes[id].cloudPage;}H[id]=hashOf(sharedOf(recipes[id]));
     if(x.updated_at>LS.get("cm_cloud_since",""))LS.set("cm_cloud_since",x.updated_at);

@@ -1,3 +1,5 @@
+/* Retrait voulu de la photo commune : le prochain envoi efface l'image sur le serveur. */
+function cmMarkClearImage(id){const c=LS.get("cm_clear_shared_image",[])||[];if(!c.includes(id)){c.push(id);LS.set("cm_clear_shared_image",c);}}
 /* ---------- shared recipe book (read only): publish mine, follow someone else's ---------- */
 // Publisher: a JSON file on the app's own site. Own recipes go in full; recipes imported from a website only as name + link.
 const APP_URL=location.origin+location.pathname.replace(/index\.html$/,"");
@@ -823,9 +825,9 @@ document.addEventListener("click",e=>{
   else if(a==="photoPaste"){pasteImage();}
   else if(a==="photoUrlOk"){const u=$("#photoUrl").value.trim();if(!/^https:\/\/\S+$/.test(u)){toast("Collez une adresse qui commence par https://");return;}
     const t=new Image();t.onload=()=>choosePhoto({u,page:u,src:(()=>{try{return new URL(u).hostname.replace(/^www\./,"");}catch(e){return"internet";}})()});t.onerror=()=>toast("Cette adresse n'est pas une image lisible");t.src=u;}
-  else if(a==="siteOff"){const r=recipes[id];if(r){const n=Object.assign({},r);delete n.image;delete n.noAuto;const c=LS.get("cm_clear_shared_image",[])||[];if(!c.includes(id)){c.push(id);LS.set("cm_clear_shared_image",c);}saveRecipe(id,n);}}
+  else if(a==="siteOff"){removeRecipePhoto(id);}
   else if(a==="autoOn"){const r=recipes[id];if(r){const n=Object.assign({},r);delete n.noAuto;saveRecipe(id,n);}}
-  else if(a==="autoOff"){const r=recipes[id];if(r){const n=Object.assign({},r,{noAuto:true});delete n.pick;delete n.autoPick;delete n.image;const c=LS.get("cm_clear_shared_image",[])||[];if(!c.includes(id)){c.push(id);LS.set("cm_clear_shared_image",c);}saveRecipe(id,n);toast("Photo retirée : « Ajouter ma photo » reste possible");}}
+  else if(a==="autoOff"){removeRecipePhoto(id);}
   else if(a==="editRec"){editRecipe(b.dataset.id||recSheetId);}
   else if(a==="variantRec"){createRecipeVariant(b.dataset.id||recSheetId);}
   else if(a==="addIng")addIngRow();

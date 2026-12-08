@@ -438,9 +438,9 @@ $("#pasteZone").addEventListener("paste",e=>{const id=photoId;if(!id){e.preventD
 $("#pasteZone").addEventListener("beforeinput",e=>{if(e.inputType!=="insertFromPaste")e.preventDefault();});
 let reviewMode="all",reviewLimit=60;
 function renderReview(){const all=Object.entries(recipes).sort((a,b)=>a[1].name.localeCompare(b[1].name,"fr"));
-  const list=reviewMode==="none"?all.filter(([id])=>!rPhotoSrc(id)):reviewMode==="mine"?all.filter(([,r])=>r.photo||r.pick):all;
-  $("#reviewChips").innerHTML=[["all","Toutes"],["none","Sans photo"],["mine","Choisies par moi"]].map(([v,l])=>`<button type="button" class="chip" data-act="reviewMode" data-v="${v}" aria-pressed="${reviewMode===v}">${l}</button>`).join("");
-  $("#reviewGrid").innerHTML=list.slice(0,reviewLimit).map(([id,r])=>{const s=rPhotoSrc(id);return`<button type="button" class="rv" data-act="reviewPick" data-id="${esc(id)}">${s?`<img src="${esc(s)}" alt="" loading="lazy"${!r.photo&&!r.pick?` data-auto="${esc(id)}"`:""}>`:`<span class="rv-none">📷</span>`}<span class="rv-n">${esc(r.name)}</span></button>`;}).join("")
+  const list=reviewMode==="none"?all.filter(([id])=>!rPhotoSrc(id)):reviewMode==="mine"?all.filter(([,r])=>r.image||r.cloudPhoto||r.photo):all;
+  $("#reviewChips").innerHTML=[["all","Toutes"],["none","Sans photo"],["mine","Avec photo"]].map(([v,l])=>`<button type="button" class="chip" data-act="reviewMode" data-v="${v}" aria-pressed="${reviewMode===v}">${l}</button>`).join("");
+  $("#reviewGrid").innerHTML=list.slice(0,reviewLimit).map(([id,r])=>{const s=rPhotoSrc(id);return`<button type="button" class="rv" data-act="reviewPick" data-id="${esc(id)}">${s?`<img src="${esc(s)}" alt="" loading="lazy">`:`<span class="rv-none">📷</span>`}<span class="rv-n">${esc(r.name)}</span></button>`;}).join("")
     +(list.length>reviewLimit?`<button type="button" class="btn" data-act="reviewMore" style="grid-column:1/-1">Afficher plus (${list.length-reviewLimit} restantes)</button>`:"")
     +(list.length?"":`<p class="muted" style="grid-column:1/-1">Aucune recette ici.</p>`);}
 // an image copied in Safari / Google Images (or its link): read from the clipboard after the phone's "Coller" confirmation
@@ -452,15 +452,18 @@ async function pasteImage(){const id=photoId;if(!id)return;
     toast("Rien à coller automatiquement : restez appuyé dans le cadre puis « Coller »");$("#pasteZone").focus();}
   catch(e){toast("Ce téléphone refuse le collage automatique : restez appuyé dans le cadre puis « Coller »");$("#pasteZone").focus();}}
 async function choosePhoto(c){const id=photoId,r=recipes[id];if(!r||!c||!c.u)return;
-  const held=r.photo||r.cloudPhoto||(r.pick&&r.pick.u)||r.image;
+  if(!cmPhotoEditable(id)){toast("Seul l'auteur de la recette ou l'administrateur peut changer sa photo");return;}
+  const held=r.photo||r.cloudPhoto||r.image;
   if(held&&!confirm("Remplacer la photo actuelle de « "+r.name+" » ?"))return;
   $("#photoSheet").hidden=true;
   let ok=false;
   try{ok=await openCrop(id,c.u,true);}catch(e){ok=false;}
   if(ok)return;
   if(!confirm("Cette image ne peut pas être recadrée ici (le site bloque). L'associer quand même à « "+r.name+" » ?"))return;
-  const n=Object.assign({},r,{pick:{u:c.u,page:c.page||"",src:c.src||"internet"}});delete n.noAuto;
-  saveRecipe(id,n);toast("Photo choisie");}
+  saveRPhoto(id,null);cmForgetOwnPhoto(id);
+  const n=Object.assign({},r,{image:c.u});["pick","autoPick","noAuto","photo","cloudPhoto"].forEach(k=>delete n[k]);
+  const bad=LS.get("cm_badimg",{});delete bad[id];LS.set("cm_badimg",bad);
+  saveRecipe(id,n);toast("Photo choisie pour tout le monde");}
 $("#photoForm").addEventListener("submit",e=>{e.preventDefault();photoSearch($("#photoQ").value);});
 document.addEventListener("error",e=>{const im=e.target;if(!im||im.tagName!=="IMG")return;
   if(im.dataset.site){const bad=LS.get("cm_badimg",{});bad[im.dataset.site]=1;LS.set("cm_badimg",bad);clearTimeout(autoT);autoT=setTimeout(()=>{autoT=null;render();},200);return;}
@@ -470,17 +473,17 @@ document.addEventListener("error",e=>{const im=e.target;if(!im||im.tagName!=="IM
 const rejected=r=>new Set((r&&r.noPh)||[]);
 let autoPickT=null;function autoPickSave(){clearTimeout(autoPickT);autoPickT=setTimeout(()=>{LS.set("cm_recipes",recipes);cloudSoon();},3000);}
 function autoPhoto(id){const r=recipes[id],nope=rejected(r),l=autoList(id).filter(x=>x&&x.u&&!nope.has(x.u)&&autoPickOk(r,x.u));if(!l.length)return null;return l[(Number(r.autoIdx)||0)%l.length];}
+/* Une photo par recette, la même dans le Carnet, Maisonnée et Home Assistant : celle de la fiche commune.
+   Plus d'illustration automatique ni de choix propre à un appareil (les carnets suivis, en lecture seule, gardent les leurs). */
 function rPhotoFallback(id,r){
+  if(!r.shared)return"";
   const sp=LS.get("cm_sh_photos",{})[id];if(sp)return sp.u;
-  if(r.pick&&r.pick.u)return r.pick.u;
-  if(r.image&&!LS.get("cm_badimg",{})[id])return r.image;
-  if(r.noAuto)return"";
-  if(r.autoPick&&autoPickOk(r,r.autoPick))return r.autoPick;
-  const a=autoPhoto(id);const onCloud=typeof cloudOn==="function"?cloudOn():false;if(a&&onCloud&&autoPickOk(r,a.u)&&r.autoPick!==a.u){r.autoPick=a.u;autoPickSave();}return a?a.u:"";
+  return(r.pick&&r.pick.u)||r.image||"";
 }
 function rPhotoSrc(id){const r=recipes[id];if(!r)return"";
   const m=rPhotos();
   if(r.photo&&m[id])return m[id];
+  if(r.image&&!LS.get("cm_badimg",{})[id])return r.image;
   if(r.cloudPhoto)return r.cloudPhoto;
   if(r.photo&&!rFetching.has("idb-"+id)){rFetching.add("idb-"+id);rPhotoIdbGet(id).then(d=>{if(d){rPhotoMem[id]=d;if(typeof render==="function")render();}});}
   if(!r.photo)return rPhotoFallback(id,r);
@@ -528,7 +531,7 @@ async function setRecipePhoto(id,file){if(!recipes[id]||!file)return;
 async function storeRecipePhoto(id,data,quiet,deferCloud){const r=recipes[id];if(!r||!data)return;
   const defer=!!deferCloud;
   try{saveRPhoto(id,data,defer?{skipCloud:true}:undefined);
-    const next=Object.assign({},r,{photo:Date.now()});
+    const next=Object.assign({},r,{photo:Date.now()});delete next.pick;delete next.autoPick;
     if(defer){recipes[id]=next;LS.set("cm_recipes",recipes);if(typeof render==="function")render();}
     else saveRecipe(id,next);
     toast(quiet?"Photo recadrée":"Photo ajoutée à la recette");
@@ -536,7 +539,16 @@ async function storeRecipePhoto(id,data,quiet,deferCloud){const r=recipes[id];if
     if(sync){try{const path=recipeDataPhotoPath(id);let sha;const g=await gh("GET",null,sync.repo,path);if(g.status===200)sha=(await g.json()).sha;
       await gh("PUT",Object.assign({message:"Photo de recette",content:data.split(",")[1]},sha?{sha}:{}),sync.repo,path);}catch(e){}}}
   catch(e){toast("Cette image n'a pas pu être lue");}}
-function removeRecipePhoto(id){const r=recipes[id];if(!r)return;saveRPhoto(id,null);const n=Object.assign({},r);delete n.photo;saveRecipe(id,n);toast("Photo retirée");}
+function cmPhotoEditable(id){return !(typeof cloudOn==="function"&&cloudOn())||myCloudRecipe(id);}
+/* Retrait voulu : noté pour que l'envoi efface la photo commune (sans cela, un appareil sans la photo ne l'efface jamais). */
+function cmForgetOwnPhoto(id){const PH=LS.get("cm_cloud_photos",{});PH[id]=Object.assign({},PH[id],{p:(PH[id]&&PH[id].p)||"retrait"});LS.set("cm_cloud_photos",PH);}
+function cmMayRemovePhoto(id){
+  if(!cmPhotoEditable(id)){toast("Seul l'auteur de la recette ou l'administrateur peut retirer sa photo");return false;}
+  return confirm("Retirer la photo de « "+recipes[id].name+" » pour tout le monde ?");}
+function removeRecipePhoto(id){const r=recipes[id];if(!r||!cmMayRemovePhoto(id))return;
+  saveRPhoto(id,null);cmForgetOwnPhoto(id);cmMarkClearImage(id);
+  const n=Object.assign({},r);["image","photo","cloudPhoto","pick","autoPick","noAuto"].forEach(k=>delete n[k]);
+  saveRecipe(id,n);toast("Photo retirée");}
 /* Maisonnée : enregistrement partagé (Storage + photo_path) avant confirmation visible côté foyer. */
 async function recipePhotoSaveShared(id,data){
   const fail=(message,retry)=>Object.assign({ok:false,message:String(message||"Échec")},retry?{retry:true}:{});
@@ -570,20 +582,19 @@ async function recipePhotoSaveShared(id,data){
 document.addEventListener("change",e=>{const t=e.target;if(t&&t.classList&&t.classList.contains("rphoto-in")&&t.files&&t.files[0]){setRecipePhoto(t.dataset.id,t.files[0]);t.value="";$("#photoSheet").hidden=true;}});
 // small photo of a recipe for lists (suggestions, favourites, choosing a dish)
 function thumbHtml(id,cls){const r=recipes[id],s=r?rPhotoSrc(id):"";
-  return s?`<img class="${cls}" src="${esc(s)}" alt="" loading="lazy"${r&&!r.photo&&!r.pick&&s!==r.image?` data-auto="${esc(id)}"`:""}>`:`<span class="${cls} ph-none" aria-hidden="true" data-th="${esc(id)}" data-cls="${esc(cls)}">🍽️</span>`;}
+  return s?`<img class="${cls}" src="${esc(s)}" alt="" loading="lazy">`:`<span class="${cls} ph-none" aria-hidden="true" data-th="${esc(id)}" data-cls="${esc(cls)}">🍽️</span>`;}
 // lists drawn once (e.g. "Qu'est-ce que je fais avec…") get their photo when it arrives
 function refreshThumbs(){document.querySelectorAll(".ph-none[data-th]").forEach(el=>{const id=el.dataset.th;if(recipes[id]&&rPhotoSrc(id))el.outerHTML=thumbHtml(id,el.dataset.cls);});}
 function recPhotoBlock(id,big){const r=recipes[id],src=rPhotoSrc(id);if(r.shared&&!src)return"";
-  const pick=label=>r.shared?"":`<label class="btn rp-pick">${label}<input type="file" accept="image/*" class="rphoto-in" data-id="${esc(id)}" hidden></label>`;
-  const from=!r.photo&&(LS.get("cm_sh_photos",{})[id]||{}).by,site=!r.photo&&!from&&src&&src===r.image,auto=!r.photo&&!from&&!site&&src?(autoList(id).find(x=>x.u===src)||autoPhoto(id)):null;
-  if(!r.photo&&!from&&r.pick&&src===r.pick.u)return`<div class="rp${big?" big":""}"><img src="${esc(src)}" alt="" loading="lazy"><span class="muted rp-credit">Photo choisie${r.pick.page?` · <a href="${esc(r.pick.page)}" target="_blank" rel="noopener">${esc(r.pick.src||"source")}</a>`:""}</span>
-    ${r.shared?"":`<div class="row rp-acts"><button type="button" class="btn" data-act="cropEdit" data-id="${esc(id)}">✂️ Recadrer</button><button type="button" class="btn" data-act="photoPick" data-id="${esc(id)}">🔎 Autre photo</button>${pick("📷 Ma photo")}<button type="button" class="btn ghost" data-act="autoOff" data-id="${esc(id)}">Sans photo</button></div>`}</div>`;
-  if(site)return`<div class="rp${big?" big":""}"><img src="${esc(src)}" alt="" data-site="${esc(id)}" loading="lazy"><span class="muted rp-credit">Photo du site d'origine${r.source?` · <a href="${esc(r.source)}" target="_blank" rel="noopener">${esc((()=>{try{return new URL(r.source).hostname.replace(/^www\./,"");}catch(e){return"voir";}})())}</a>`:""}</span>
-    ${r.shared?"":`<div class="row rp-acts"><button type="button" class="btn" data-act="cropEdit" data-id="${esc(id)}">✂️ Recadrer</button>${pick("📷 Ma photo")}<button type="button" class="btn" data-act="photoPick" data-id="${esc(id)}">🔎 Autre photo</button></div>`}</div>`;
-  if(auto)return`<div class="rp${big?" big":""}"><img src="${esc(src)}" alt="" data-auto="${esc(id)}" loading="lazy"><span class="muted rp-credit">Photo d'illustration · <a href="${esc(auto.page||"#")}" target="_blank" rel="noopener">${esc(auto.src)}</a></span>
-    ${r.shared?"":`<div class="row rp-acts"><button type="button" class="btn" data-act="cropEdit" data-id="${esc(id)}">✂️ Recadrer</button><button type="button" class="btn" data-act="photoPick" data-id="${esc(id)}">🔎 Autre photo</button>${pick("📷 Ma photo")}<button type="button" class="btn ghost" data-act="autoOff" data-id="${esc(id)}">Sans photo</button></div>`}</div>`;
-  if(src)return`<div class="rp${big?" big":""}"><img src="${src}" alt="Photo de ${esc(r.name)}" loading="lazy">${from?`<span class="muted" style="font-size:12px">Photo de ${esc(from)}</span>`:""}${r.shared?"":r.photo?`<div class="row rp-acts"><button type="button" class="btn" data-act="cropEdit" data-id="${esc(id)}">✂️ Recadrer</button><button type="button" class="btn" data-act="photoPick" data-id="${esc(id)}">🔎 Autre photo</button><button type="button" class="btn ghost" data-act="rphotoRm" data-id="${esc(id)}">Retirer</button></div>`:`<div class="row rp-acts">${pick("📷 Mettre ma photo")}</div>`}</div>`;
-  return pick("📷 Ajouter ma photo")+(r.shared?"":`<button type="button" class="btn" data-act="photoPick" data-id="${esc(id)}">🔎 Chercher une photo</button>`)+(r.noAuto&&!r.shared?`<button type="button" class="btn ghost" data-act="autoOn" data-id="${esc(id)}">Photo d'illustration</button>`:"");}
+  const edit=!r.shared&&cmPhotoEditable(id);
+  const pick=label=>`<label class="btn rp-pick">${label}<input type="file" accept="image/*" class="rphoto-in" data-id="${esc(id)}" hidden></label>`;
+  const search=label=>`<button type="button" class="btn" data-act="photoPick" data-id="${esc(id)}">${label}</button>`;
+  if(!src)return edit?pick("📷 Ajouter ma photo")+search("🔎 Chercher une photo"):"";
+  const from=r.shared?(LS.get("cm_sh_photos",{})[id]||{}).by:"";
+  const site=src===r.image&&!/supabase\.co\/storage|github\.io/.test(src)&&r.source;
+  const host=()=>{try{return new URL(r.source).hostname.replace(/^www\./,"");}catch(e){return"voir";}};
+  return`<div class="rp${big?" big":""}"><img src="${esc(src)}" alt="Photo de ${esc(r.name)}"${src===r.image?` data-site="${esc(id)}"`:""} loading="lazy">${from?`<span class="muted rp-credit">Photo de ${esc(from)}</span>`:site?`<span class="muted rp-credit">Photo · <a href="${esc(r.source)}" target="_blank" rel="noopener">${esc(host())}</a></span>`:""}
+    ${edit?`<div class="row rp-acts"><button type="button" class="btn" data-act="cropEdit" data-id="${esc(id)}">✂️ Recadrer</button>${pick("📷 Ma photo")}${search("🔎 Autre photo")}<button type="button" class="btn ghost" data-act="rphotoRm" data-id="${esc(id)}">Retirer</button></div>`:""}</div>`;}
 const WCOLORS=[["rouge","Rouge"],["blanc","Blanc"],["rosé","Rosé"],["effervescent","Pétillant"],["bière","Bière"],["autre","Autre"]];
 let wineDraft=null;
 function wineFor(k,week){return(menu.wines||[]).filter(w=>w.k===k&&w.w===(week||curWeek));}
