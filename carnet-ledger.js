@@ -205,7 +205,7 @@
     const st = load();
     let dirty = false;
     Object.keys(gone).forEach(key => {
-      if (!key || !(Number(gone[key]) > 0)) return;
+      if (!key || !(Number(gone[key]) > 0) || String(key).startsWith("carnet:")) return;
       (st.intents || []).forEach(i => {
         if (i.kind !== "shop" || i.status !== "pending" || i.key !== key) return;
         if (cmShopManualInsertIntent(i)) return;
@@ -357,6 +357,9 @@
   }
   function cmShopTombstoned(key) {
     if (!key) return false;
+    /* Ingrédient d'un repas : seul un retrait pas encore envoyé le bloque. Ensuite c'est le menu qui décide
+       (acheté, repas retiré) ; une interdiction gardée sans fin empêchait les repas suivants de le redemander. */
+    if (String(key).startsWith("carnet:")) return cmShopRemoved(key);
     if (cmShopDeniedHas(key)) return true;
     if (shopGoneHasKey(key)) return true;
     if (typeof cmShopRemoved === "function" && cmShopRemoved(key)) return true;

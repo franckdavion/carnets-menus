@@ -432,8 +432,8 @@
     const { data, error } = await sb.from("user_state").select("menu").eq("user_id", uid).maybeSingle();
     const remote = data && data.menu && data.menu.menu;
     if (error || !remote || remote.shopHold || shopMealsOnList(remote) !== shopMealsOnList(menu) || shopCovered(remote) !== shopCovered(menu)) return snap;
-    const gone = remote.shopGone || {}, ticked = remote.checked || {};
-    return snap.filter(i => { const k = String((i && i.k) || ""); return !missing.has(k) || gone[k] || ticked[k.slice(7)]; });
+    const ticked = remote.checked || {};
+    return snap.filter(i => { const k = String((i && i.k) || ""); return !missing.has(k) || ticked[k.slice(7)]; });
   }
   function shopProjectionTrusted(list) {
     return !!(list && list.complete && list.calculated && !list.blocked && !list.recipesPending);
