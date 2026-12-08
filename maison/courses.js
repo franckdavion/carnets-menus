@@ -858,7 +858,20 @@ function cxApplyRemoteShopPaint() {
     });
   };
   for (const i of items) applyRef("k:" + i.key, !!i.on);
-  for (const x of extras) applyRef("x:" + x.ix, !!x.on);
+  /* Ajoutés à la main : retrouvés par leur nom, et leur repère remis à jour. */
+  for (const x of extras) {
+    const name = cxRowName(x.t);
+    const btns = Array.from(document.querySelectorAll('button[data-act="cxTick"][data-v^="x:"]'))
+      .filter(b => b.closest(".cx-item")?.dataset.mzShopName === name);
+    if (!btns.length) { needFull = true; continue; }
+    btns.forEach(btn => {
+      const ref = "x:" + x.ix, row = cxShopRowForBtn(btn);
+      const wasOn = btn.getAttribute("aria-pressed") === "true";
+      btn.dataset.v = ref;
+      cxApplyTickVisual(btn, ref, !!x.on);
+      if (!!x.on !== wasOn && row && !cxRelocateShopRow(row, ref, !!x.on)) needFull = true;
+    });
+  }
   cxApplyRemoteHavePaint();
   if (needFull) {
     if (typeof window.mzShopPerf === "object") window.mzShopPerf.remoteShopFallbackFull++;
@@ -956,6 +969,20 @@ function cxApplyTickVisual(btn, ref, on) {
       if (have) have.remove();
     }
   }
+}
+/* Articles saisis à la main : la position dans la liste change (autre téléphone, synchro).
+   Le geste suit le NOM affiché sur la ligne, jamais une position périmée. */
+const cxRowName = s => String(s || "").trim().toLocaleLowerCase("fr");
+function cxExtraIxFor(el) {
+  const name = el && el.closest(".cx-item")?.dataset.mzShopName;
+  if (!name) return -1;
+  let extras = [];
+  try { extras = cxData().extras || []; } catch (_) {}
+  if (extras.length) {
+    const hit = extras.find(x => cxRowName(x.t) === name);
+    return hit ? hit.ix : -1;
+  }
+  return cxShopManualOverlayRows().findIndex(r => cxRowName(r.name) === name);
 }
 function cxOptimisticTick(btn, ref) {
   if (!btn || !ref) return null;
@@ -1585,7 +1612,8 @@ VIEWS.courses = function () {
     ${D.plan.length ? `<p class="group-h">Au menu ces jours-là</p><div class="cx-ultimate-days">${D.plan.map(d => `<section class="cx-ultimate-day"><h3>${esc(d.lab)} <small>${d.meals.length} repas</small></h3>${d.meals.map(m=>`<div class="cx-ultimate-meal"><button type="button" class="cx-ultimate-meal-name" data-act="cxMealActions" data-w="${esc(d.w)}" data-v="${esc(m.k)}" data-name="${esc(m.name)}" data-n="${m.n}" data-meal="${esc(m.m)}"><span class="cx-ultimate-meal-time">${/midi/i.test(m.m)?"☀️":"🌙"} ${esc(m.m)}</span><strong>${esc(m.name)}</strong><small>👥 ${m.n} pers. · Options ›</small></button><button type="button" class="r-meal-badge ${cxStateClass(m.state)}" data-act="cxMeal" data-w="${esc(d.w)}" data-v="${esc(m.k)}">${cxStateLabel(m.state)}</button></div>`).join("")}</section>`).join("")}</div>` : ""}
     <form data-form="cxAdd" class="inline" style="margin-top:14px" autocomplete="off">
       <input class="input" id="cxIn" name="name" aria-label="Article à ajouter" placeholder="Ajouter : lait, piles, pain…" enterkeyhint="done">
-      <button class="btn ink" type="submit">Ajouter</button></form>
+      <button class="btn ink" type="submit">Ajouter</button>
+      <div class="chips cx-sugg" id="cxSugg"></div><p class="muted small cx-said" id="cxSaid" role="status">${esc(cxSayText)}</p></form>
     <div class="btns mz-shop-catalogue-access" style="margin-top:8px"><button type="button" class="btn block mz-shop-cat-open" data-act="catOpen" data-v="fav">⭐ Catalogue et favoris</button></div>`;
   if (cxUndo) out += `<div class="card" style="margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:10px"><span>Courses terminées.</span><button class="btn" data-act="cxFinishUndo">Annuler</button></div>`;
   if (D.xr.length) out += `<p class="group-h">Recettes ajoutées hors menu</p><div class="list">${D.xr.map(x => `<div class="cx-item"><span class="nm">${esc(x.name)}${x.dup ? `<span class="cx-from">déjà au menu validé : pas compté deux fois</span>` : ""}</span><span class="q">${x.n} pers.</span><button type="button" class="cx-x" data-act="cxRmR" data-v="${esc(x.id)}" aria-label="Retirer ${esc(x.name)}">✕</button></div>`).join("")}</div>`;
@@ -1831,7 +1859,13 @@ document.addEventListener("click", async e => {
     case "cxOrdSave": cev(`menu.rayonOrder=${JSON.stringify(cxOrderDraft)};saveMenu()`); closeSheet(); msg = "Ordre des rayons enregistré."; break;
     case "cxOrdReset": cev(`delete menu.rayonOrder;saveMenu()`); closeSheet(); msg = "Ordre habituel des rayons."; break;
     case "cxTick": {
-      const ref = String(v || "");
+      let ref = String(v || "");
+      if (ref.startsWith("x:")) {
+        const ix = cxExtraIxFor(b);
+        if (ix < 0) { if (typeof render === "function") render(); return; }
+        ref = "x:" + ix;
+        b.dataset.v = ref;
+      }
       const tickCtx = cxOptimisticTick(b, ref);
       if (ref.startsWith("x:")) {
         let extraName = null;
@@ -1997,7 +2031,7 @@ document.addEventListener("click", async e => {
     }
     case "cxRmX": {
       try {
-        const extra = (cxData().extras || [])[Number(v)];
+        const extra = (cxData().extras || [])[cxExtraIxFor(b)];
         const t = extra && extra.t;
         if (t) {
           const k = cxNk(t);
@@ -2136,34 +2170,73 @@ document.addEventListener("click", async e => {
   }
   if (msg) toast(msg, null, null, null, "courses");
 });
-document.addEventListener("submit", async e => {
-  const f = e.target.closest("form[data-form=cxAdd]"); if (!f || !CK.ready) return;
-  e.preventDefault();
-  const t = (new FormData(f).get("name") || "").toString().trim(); if (!t) return;
+/* Ajout d'un article saisi : il apparaît tout de suite, la saisie reste prête pour le suivant. */
+async function cxAddArticle(t) {
+  const field = () => document.getElementById("cxIn");
   const n = cxNk(t);
   const overlay = cxOverlayShop();
   if (overlay.some(r => r && cxNk(r.name) === n && !String(r.source || "").startsWith("carnet:") && !String(r.source || "").startsWith("menu:"))) {
-    toast("« " + t + " » est déjà dans la liste.");
+    cxSay("« " + t + " » est déjà dans la liste.");
     return;
   }
   let st;
   try {
     st = cj(`(()=>{const v=${JSON.stringify(t)},n=(typeof norm==="function"?norm(v):v.trim().toLowerCase());try{if(shopping().some(i=>i&&i.n&&(typeof norm==="function"?norm(i.n):i.n.trim().toLowerCase())===n))return "meal";}catch(e){}return ""})()`);
   } catch (_) { st = ""; }
-  if (st === "meal") { toast("« " + t + " » est déjà calculé depuis un repas (ingrédient)."); return; }
+  if (st === "meal") { cxSay("« " + t + " » est déjà calculé depuis un repas (ingrédient)."); return; }
+  if (typeof add !== "function") { toast("Connexion requise pour ajouter un article."); return; }
   cxTouched.set("x:" + cxNk(t), Date.now() + 8e3);
   cxResetShopExtra(t);
-  if (typeof add === "function") {
-    const payload = typeof catShopPayload === "function" ? catShopPayload(t) : { name: t, qty: "", unit: "", done: false, aisle: cxGuess(t), source: "x" };
-    const added = await add("shop", payload);
-    render();
-    if (added && added.ok === true) {
-      if (typeof toast === "function") toast("« " + t + " » ajouté à la liste.");
-    } else if (typeof toast === "function") toast((added && added.message) || "« " + t + " » n'a pas été ajouté.");
-  } else if (typeof toast === "function") {
-    toast("Connexion requise pour ajouter un article.");
+  const payload = typeof catShopPayload === "function" ? catShopPayload(t) : { name: t, qty: "", unit: "", done: false, aisle: cxGuess(t), source: "x" };
+  const pendingAdd = add("shop", payload);
+  const i = field(); if (i) i.value = "";
+  render();
+  const again = field(); if (again) again.focus({ preventScroll: true });
+  cxSuggest("");
+  const added = await pendingAdd;
+  if (added && added.ok === true) cxSay("✓ « " + t + " » ajouté · " + payload.aisle);
+  else {
+    const back = field(); if (back && !back.value) back.value = t;
+    toast((added && added.message) || "« " + t + " » n'a pas été ajouté.");
   }
-  const i = document.getElementById("cxIn"); if (i) i.focus();
+}
+let cxSayT = null, cxSayText = "";
+function cxSay(text) {
+  cxSayText = text;
+  const el = document.getElementById("cxSaid"); if (el) el.textContent = text;
+  clearTimeout(cxSayT);
+  cxSayT = setTimeout(() => { cxSayText = ""; const x = document.getElementById("cxSaid"); if (x) x.textContent = ""; }, 4000);
+}
+/* Produits du catalogue qui correspondent à la saisie (favoris d'abord), à ajouter d'un toucher. */
+function cxSuggest(q) {
+  const box = document.getElementById("cxSugg"); if (!box) return;
+  let list = [];
+  try {
+    const terms = mzSearchTerms(q);
+    if (terms.length && String(q).trim().length > 1) {
+      const C = catData(), inList = new Set(C.inList), fav = new Set((C.fav || []).map(catNk)), seen = new Set();
+      list = C.cats.flatMap(x => x[1]).filter(t => {
+        const k = catNk(t); if (seen.has(k) || inList.has(k)) return false;
+        seen.add(k);
+        const hay = " " + mzSearchFold(t);
+        return terms.every(w => hay.includes(" " + w));
+      }).sort((a, b) => fav.has(catNk(b)) - fav.has(catNk(a)) || a.localeCompare(b, "fr")).slice(0, 6);
+    }
+  } catch (_) {}
+  box.innerHTML = list.map(t => `<button type="button" class="chip" data-act="cxSug" data-v="${esc(t)}">+ ${esc(t)}</button>`).join("");
+}
+document.addEventListener("input", e => { if (e.target.id === "cxIn") cxSuggest(e.target.value); });
+/* Toucher une suggestion ne doit pas refermer le clavier. */
+document.addEventListener("pointerdown", e => { if (e.target.closest && e.target.closest('[data-act="cxSug"]')) e.preventDefault(); });
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest('[data-act="cxSug"]');
+  if (b && CK.ready) void cxAddArticle(b.dataset.v);
+});
+document.addEventListener("submit", async e => {
+  const f = e.target.closest("form[data-form=cxAdd]"); if (!f || !CK.ready) return;
+  e.preventDefault();
+  const t = (new FormData(f).get("name") || "").toString().trim(); if (!t) return;
+  await cxAddArticle(t);
 });
 /* Reprise d’app : gérée par app.js (visibility + mzScheduleCarnetRemoteSync), évite un carnetRefresh en doublon. */
 if (view === "courses") render();

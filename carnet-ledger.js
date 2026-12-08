@@ -151,7 +151,8 @@
     return false;
   }
   function persistShopPendingIntents(st) {
-    const pending = (st.intents || []).filter(i => i && i.kind === "shop" && (i.status === "pending" || i.status === "conflict"));
+    const settled = shopSettledList();
+    const pending = (st.intents || []).filter(i => i && i.kind === "shop" && (i.status === "pending" || i.status === "conflict") && !shopIsSettled(i, settled));
     try {
       if (!pending.length) return;
       if (st) st._shopPendingTouched = true;
@@ -161,6 +162,27 @@
   function cmClearShopPendingFile() {
     try { localStorage.removeItem(SHOP_PENDING_KEY); } catch (e) {}
   }
+  /* Un conflit réglé est noté à part : sinon la copie du Carnet ouverte en arrière-plan le réécrivait,
+     et il revenait au démarrage suivant. */
+  const SHOP_SETTLED_KEY = "cm_shop_settled";
+  const shopSig = i => [i && i.id, i && i.key, (i && i.client_op_id) || ""].join("|");
+  function shopSettledList() {
+    try { const l = JSON.parse(localStorage.getItem(SHOP_SETTLED_KEY) || "[]"); return Array.isArray(l) ? l : []; } catch (e) { return []; }
+  }
+  function shopIsSettled(i, list) {
+    return !!(i && i.status === "conflict" && list.indexOf(shopSig(i)) >= 0);
+  }
+  function forgetShopPending(done) {
+    try {
+      const sigs = done.map(shopSig);
+      localStorage.setItem(SHOP_SETTLED_KEY, JSON.stringify(shopSettledList().concat(sigs).slice(-200)));
+      const list = JSON.parse(localStorage.getItem(SHOP_PENDING_KEY) || "[]");
+      if (!Array.isArray(list)) return;
+      const left = list.filter(i => sigs.indexOf(shopSig(i)) < 0);
+      if (left.length) localStorage.setItem(SHOP_PENDING_KEY, JSON.stringify(left));
+      else localStorage.removeItem(SHOP_PENDING_KEY);
+    } catch (e) {}
+  }
   function restoreShopPendingIntents(st) {
     try {
       const raw = localStorage.getItem(SHOP_PENDING_KEY);
@@ -169,8 +191,9 @@
       const list = JSON.parse(raw);
       if (!Array.isArray(list) || !list.length) return;
       const ids = new Set((st.intents || []).map(i => i && i.id));
+      const settled = shopSettledList();
       list.forEach(i => {
-        if (!i || i.kind !== "shop" || !i.key) return;
+        if (!i || i.kind !== "shop" || !i.key || shopIsSettled(i, settled)) return;
         if (ids.has(i.id)) return;
         st.intents.push(clone(i));
         ids.add(i.id);
@@ -1348,8 +1371,46 @@
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
+  /* Conflits de Courses qui ne demandent aucune décision : la liste du foyer est gardée sans question.
+     Restent à choisir : les gestes de la personne (coche, « J'ai déjà ») et les articles saisis à la main. */
+  const SHOP_COMPUTED_FIELDS = ["name", "qty", "unit", "aisle", "source", "removed"];
+  function shopConflictSettles(st, i) {
+    if (!i || i.kind !== "shop" || i.status !== "conflict") return false;
+    const want = i.wanted || {}, known = !!st.shopServer;
+    const cur = known ? shopRowFromServer(st.shopServer, i) : null;
+    if (want.removed && known && !cur) return true;
+    const computed = String(i.key || "").startsWith("carnet:");
+    if (cur && !want.removed) {
+      const text = f => String(cur[f] == null ? "" : cur[f]) === String(want[f] == null ? "" : want[f]);
+      if (["name", "qty", "unit"].every(text) && !!cur.done === !!want.done && !!cur.have_until === !!want.have_until) return true;
+    }
+    if (!computed) return false;
+    if (known && !cur) return true;
+    return (i.fields || []).every(f => SHOP_COMPUTED_FIELDS.indexOf(f) >= 0);
+  }
+  function cmSettleConflicts() {
+    const st = load();
+    const settled = st.intents.filter(i => shopConflictSettles(st, i));
+    if (!settled.length) return 0;
+    settled.forEach(i => { i.status = "kept-server"; st.resolved.push(i); });
+    st.intents = st.intents.filter(i => settled.indexOf(i) < 0);
+    if (!st.intents.some(i => i.status === "pending" || i.status === "conflict")) st.base = null;
+    forgetShopPending(settled);
+    save(st);
+    return settled.length;
+  }
+  function conflictText(i) {
+    if (i.kind !== "shop") {
+      const where = i.kind === "field" ? i.field : (i.key || "case");
+      return `Conflit sur ${where} : le foyer a « ${labelOf(i.server)} », ce téléphone voulait « ${labelOf(i.wanted)} ».`;
+    }
+    const line = r => !r || r.removed ? "retiré" : [r.name, r.qty, r.done ? "coché" : ""].filter(Boolean).join(" · ");
+    const name = (i.wanted && i.wanted.name) || (i.server && i.server.name) || String(i.key || "").replace(/^[a-z]+:/, "").split("|")[0];
+    return `Courses, « ${name} » : la liste du foyer indique « ${line(i.server)} », ce téléphone voulait « ${line(i.wanted)} ».`;
+  }
   function cmPaintConflicts() {
     if (typeof document === "undefined" || !document.getElementById || !document.createElement) return;
+    cmSettleConflicts();
     const app = document.getElementById("app");
     if (!app) return;
     let bar = document.getElementById("cm-conflicts");
@@ -1359,15 +1420,13 @@
       bar = document.createElement("div");
       bar.id = "cm-conflicts";
       bar.setAttribute("role", "status");
-      bar.style.cssText = "margin:8px 12px;padding:8px 10px;border:1px solid #c9a227;border-radius:8px;background:#fff8e6;font:14px sans-serif";
+      bar.style.cssText = "margin:8px 12px;padding:10px 12px;border:1px solid #c9a227;border-radius:12px;background:#fff8e6;color:#3a2c00;font:15px/1.35 sans-serif";
       if (app.prepend) app.prepend(bar); else app.insertBefore(bar, app.firstChild);
     }
-    bar.innerHTML = items.map(i => {
-      const where = i.kind === "field" ? i.field : (i.key || "case");
-      return `<p style="margin:0 0 6px">Conflit sur ${esc(where)} : le serveur a « ${esc(labelOf(i.server))} », ce téléphone voulait « ${esc(labelOf(i.wanted))} ».</p>`
-        + `<p style="margin:0 0 8px"><button type="button" data-cm-choice="server" data-cm-id="${i.id}">Garder le serveur</button> `
-        + `<button type="button" data-cm-choice="local" data-cm-id="${i.id}">Renvoyer ma valeur</button></p>`;
-    }).join("");
+    const btn = "min-height:40px;margin:0 6px 4px 0;padding:6px 14px;border-radius:20px;border:1px solid #3a2c00;font:600 14px sans-serif;";
+    bar.innerHTML = items.map(i => `<p style="margin:0 0 6px;color:#3a2c00">${esc(conflictText(i))}</p>`
+        + `<p style="margin:0 0 8px"><button type="button" data-cm-choice="server" data-cm-id="${i.id}" style="${btn}background:#3a2c00;color:#fff">Garder la liste du foyer</button>`
+        + `<button type="button" data-cm-choice="local" data-cm-id="${i.id}" style="${btn}background:#fff;color:#3a2c00">Appliquer mon choix</button></p>`).join("");
   }
   function cmChoose(id, choice) {
     const st = load();
@@ -1378,6 +1437,7 @@
       st.resolved.push(old);
       st.intents = st.intents.filter(i => i.id !== old.id);
       if (!st.intents.some(i => i.status === "pending" || i.status === "conflict")) st.base = null;
+      forgetShopPending([old]);
       save(st);
       quiet = true;
       try {
@@ -1411,6 +1471,7 @@
         }
         st.intents.push(next);
       }
+      forgetShopPending([old]);
       save(st);
       cmPaintConflicts();
       return { ok: true, choice: "local", kind: old.kind || "slot" };

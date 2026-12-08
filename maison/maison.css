@@ -3667,3 +3667,14 @@ dialog.sheet .sheet-in.sheet-stage > .sheet-sticky{
 .mz-photo-paste,.paste-zone{min-height:72px;padding:12px 14px;border:2px dashed color-mix(in srgb,var(--accent) 45%,var(--line));border-radius:14px;font-size:14px;background:var(--surface)}
 .mz-photo-crop-stage{position:relative;width:100%;aspect-ratio:3/2;border-radius:14px;overflow:hidden;background:#EEEAE0;touch-action:none;user-select:none;-webkit-user-select:none;outline:2px dashed color-mix(in srgb,var(--accent) 60%,transparent);outline-offset:3px}
 .mz-photo-crop-stage canvas{width:100%;height:100%;display:block}
+
+/* Courses : saisie et catalogue */
+form[data-form="cxAdd"]{flex-wrap:wrap}
+.cx-sugg{flex-basis:100%;flex-wrap:wrap;margin:0}
+.cx-sugg:empty,.cx-said:empty{display:none}
+.cx-said{flex-basis:100%;margin:0}
+.cat-filters[hidden]{display:none}
+dialog.sheet .cat-filters{gap:6px}
+dialog.sheet .cat-filters .chip{min-height:40px;padding:6px 12px;font-size:14px}
+.cat-quick{margin-top:12px}
+@media (min-width:700px){#catBody .cat-list{display:grid;grid-template-columns:1fr 1fr}#catBody .cat-list .cat-row{border-top:1px solid var(--line)}}

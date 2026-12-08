@@ -120,39 +120,79 @@ function catDueHtml() {
 }
 
 /* ---------- the catalogue window: compact rows, filters, one tap = on the list ---------- */
-function catSheet(keepScroll) {
-  if (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.load === "function" && mzShopFav.loaded && !mzShopFav.loaded()) {
-    const pending = mzShopFav.load();
-    if (!(mzShopFav.loaded && mzShopFav.loaded())) {
-      pending.then(function () { catSheet(keepScroll); }).catch(function () {});
-      return;
-    }
-  }
-  const C = catData(), q = catNk(catQ), inList = new Set(C.inList), sc = keepScroll && $("#sheet").open ? $("#sheet").scrollTop : 0;
+let catScroll = 0;
+const catScroller = () => document.querySelector("#sheet .sheet-scroll") || $("#sheet");
+const catOpenNow = () => !!document.querySelector("#sheet[open] #catBody");
+const catMine = r => { const src = String(r && r.source || ""); return r && r.name && !src.startsWith("carnet:") && !src.startsWith("menu:"); };
+function catParts() {
+  const C = catData(), q = catQ.trim(), inList = new Set(C.inList);
   const all = C.cats.flatMap(c => c[1]), gOf = t => (C.cats.find(c => c[1].some(x => catNk(x) === catNk(t))) || ["Mes produits"])[0];
   const favs = C.fav.filter(t => all.some(x => catNk(x) === catNk(t)));
   const row = t => { const on = inList.has(catNk(t)), f = C.freq[t], fav = favs.includes(t);
     return `<div class="cat-row ${on ? "on" : ""}"><button type="button" class="cat-rmain" data-act="catToggle" data-v="${esc(t)}" aria-pressed="${on}"><span class="cat-rem">${catMark(t)}</span><span class="cat-rnm">${esc(t)}${fav ? ' <span class="cat-rfav" aria-label="favori">★</span>' : ""}${f ? `<small>🔁 ${esc(catFreqLabel(f).toLowerCase())}</small>` : ""}</span><span class="cat-rchk" aria-hidden="true">${on ? "✓" : "+"}</span></button>
       <button type="button" class="cat-rmore" data-act="catProd" data-v="${esc(t)}" data-g="${esc(gOf(t))}" aria-label="Modifier ${esc(t)}">⋯</button></div>`; };
   const list = l => `<div class="cat-list">${l.map(row).join("")}</div>`;
+  /* « Dans ma liste » : aussi les articles saisis à la main, absents du catalogue. */
+  const known = new Set(all.map(catNk));
+  let typed = [];
+  try { typed = (typeof cxOverlayShop === "function" ? cxOverlayShop() : S.shop || []).filter(catMine).map(r => r.name).filter(t => !known.has(catNk(t))); } catch (_) {}
+  const mine = all.filter(t => inList.has(catNk(t))).concat(typed);
   const chip = (v, l) => `<button type="button" class="chip" data-act="catFilter" data-v="${esc(v)}" aria-pressed="${catF === v}">${l}</button>`;
-  let body = `<div class="cat-top"><input class="input" id="catQ" type="search" placeholder="Chercher un produit" value="${esc(catQ)}" autocomplete="off">
-    <div class="chips cat-filters">${chip("", "Tout")}${chip("fav", "⭐ Favoris")}${chip("list", `Dans ma liste (${C.inList.length})`)}${C.cats.map(([g]) => chip("g:" + g, `${CAT_EMOJI[g] || "🛒"} ${esc(g)}`)).join("")}</div></div>`;
+  const chips = `${chip("", "Tout")}${chip("fav", "⭐ Favoris")}${chip("list", `Dans ma liste (${mine.length})`)}${C.cats.map(([g]) => chip("g:" + g, `${CAT_EMOJI[g] || "🛒"} ${esc(g)}`)).join("")}`;
+  let body = "";
   if (q) {
-    const l = all.filter(t => catNk(t).includes(q));
-    body += l.length ? list(l) : `<p class="muted" style="margin-top:12px">Aucun produit « ${esc(catQ)} ». <button class="linkbtn" data-act="catNew">Le créer</button></p>`;
-  } else if (catF === "fav") body += favs.length ? list(favs) : `<p class="muted" style="margin-top:12px">Aucun favori pour l'instant. Créez-en un avec « + Nouveau produit ».</p>`;
-  else if (catF === "list") { const l = all.filter(t => inList.has(catNk(t))); body += l.length ? list(l) : `<p class="muted" style="margin-top:12px">Rien du catalogue dans la liste pour l'instant.</p>`; }
-  else if (catF.startsWith("g:")) { const g = catF.slice(2), c = C.cats.find(x => x[0] === g); body += c ? list(c[1]) : ""; }
+    const terms = mzSearchTerms(q), fold = mzSearchFold(q), seen = new Set();
+    const l = all.concat(typed).filter(t => {
+      if (seen.has(catNk(t))) return false;
+      seen.add(catNk(t));
+      const hay = " " + mzSearchFold(t);
+      return terms.length > 0 && terms.every(w => hay.includes(" " + w));
+    }).sort((a, b) => favs.includes(b) - favs.includes(a) || a.localeCompare(b, "fr"));
+    const exact = l.some(t => mzSearchTerms(t).join(" ") === terms.join(" "));
+    const quick = exact || !fold ? "" : `<div class="btns cat-quick"><button type="button" class="btn primary" data-act="catQuick" data-v="${esc(q)}">+ Ajouter « ${esc(q)} » à la liste</button><button type="button" class="btn" data-act="catNew">Créer le produit</button></div>`;
+    body = (l.length ? list(l) : `<p class="muted" style="margin-top:12px">Aucun produit « ${esc(q)} » dans le catalogue.</p>`) + quick;
+  } else if (catF === "fav") body = favs.length ? list(favs) : `<p class="muted" style="margin-top:12px">Aucun favori pour l'instant. Créez-en un avec « + Nouveau produit ».</p>`;
+  else if (catF === "list") body = mine.length ? list(mine) : `<p class="muted" style="margin-top:12px">Rien dans la liste pour l'instant.</p>`;
+  else if (catF.startsWith("g:")) { const g = catF.slice(2), c = C.cats.find(x => x[0] === g); body = c ? list(c[1]) : ""; }
   else {
     if (favs.length) body += `<p class="group-h">⭐ Mes favoris</p>${list(favs)}`;
     for (const [g, its] of C.cats) { const l = its.filter(t => !favs.includes(t)); if (l.length) body += `<p class="group-h">${CAT_EMOJI[g] || "🛒"} ${esc(g)}</p>${list(l)}`; }
     if (C.hidden.length) body += `<details class="cat-hidden"><summary class="muted small">Produits masqués (${C.hidden.length})</summary><div class="cat-list">${C.hidden.map(t => `<div class="cat-row"><span class="cat-rmain" style="cursor:default"><span class="cat-rem">${catMark(t)}</span><span class="cat-rnm muted">${esc(t)}</span></span><button type="button" class="btn small" data-act="catUnhide" data-v="${esc(t)}" style="margin-right:8px">Remettre</button></div>`).join("")}</div></details>`;
   }
-  const n = C.inList.length;
-  const due = typeof catDueHtml === "function" ? catDueHtml() : "";
-  openSheet("Catalogue", due + body + `<div style="height:16px"></div><div class="sheet-sticky btns"><button class="btn" data-act="catNew">+ Nouveau produit</button><button class="btn primary" data-act="closeSheet" style="flex:1">Terminé · ${n} dans la liste</button></div>`);
-  if (keepScroll) $("#sheet").scrollTop = sc;
+  /* Suggestions « À racheter » : sous les filtres, jamais pendant une recherche. */
+  const due = !q && typeof catDueHtml === "function" ? catDueHtml() : "";
+  return { chips, body: due + (due ? `<div style="height:12px"></div>` : "") + body, done: `Terminé · ${mine.length} dans la liste` };
+}
+function catRefresh() {
+  if (!catOpenNow()) return;
+  const P = catParts(), sc = catScroller(), y = sc.scrollTop;
+  $("#catChips").innerHTML = P.chips;
+  $("#catChips").hidden = !!catQ.trim();
+  $("#catBody").innerHTML = P.body;
+  const d = $("#catDone"); if (d) d.textContent = P.done;
+  sc.scrollTop = y;
+}
+/* Après une action : la fenêtre ouverte est mise à jour sur place ; depuis la liste de courses, on reste sur la liste. */
+function catAfter() {
+  pending = true;
+  if (catOpenNow()) catRefresh();
+  else if (!$("#sheet").open) render();
+}
+function catSheet(keepScroll) {
+  if (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.load === "function" && mzShopFav.loaded && !mzShopFav.loaded()) {
+    const pendingLoad = mzShopFav.load();
+    if (!(mzShopFav.loaded && mzShopFav.loaded())) {
+      pendingLoad.then(function () { catSheet(keepScroll); }).catch(function () {});
+      return;
+    }
+  }
+  if (keepScroll && catOpenNow()) { catRefresh(); return; }
+  const P = catParts();
+  openSheet("Catalogue", `<div class="cat-top"><input class="input" id="catQ" type="search" placeholder="Chercher ou ajouter un produit" value="${esc(catQ)}" autocomplete="off" enterkeyhint="done"></div>
+    <div class="chips cat-filters" id="catChips"${catQ.trim() ? " hidden" : ""}>${P.chips}</div>
+    <div id="catBody">${P.body}</div>
+    <div style="height:16px"></div><div class="sheet-sticky btns"><button class="btn" data-act="catNew">+ Nouveau produit</button><button class="btn primary" data-act="closeSheet" id="catDone" style="flex:1">${P.done}</button></div>`, { fullScreen: true });
+  if (keepScroll && catScroll) { const y = catScroll, back = () => { catScroller().scrollTop = y; }; back(); setTimeout(back, 80); }
 }
 function catProdSheet(t, g) {
   const C = catData(), f = C.freq[t] || 0, fav = C.fav.includes(t), em = catEmoji(C, t, g), on = C.inList.includes(catNk(t)), own = C.own.includes(t);
@@ -198,7 +238,7 @@ function catNewSheet() {
     <label class="field"><span class="label">Icône</span><div class="inline" style="gap:10px"><input class="input" name="emoji" id="catNewEm" value="" maxlength="8" style="width:70px;text-align:center;font-size:24px;flex:none" aria-label="Icône du produit"><button type="button" class="btn" data-act="catEmojiCategories">🎨 Choisir une icône</button></div></label>
     <label class="field"><span class="label">Catégorie</span><select class="input" name="cat">${["Mes produits", ...C.cats.map(c => c[0]).filter(x => x !== "Mes produits")].map(c => `<option>${esc(c)}</option>`).join("")}</select></label>
     <label class="inline" style="gap:8px;margin-top:6px"><input type="checkbox" name="fav" checked> ⭐ En favori</label>
-    <label class="inline" style="gap:8px;margin-top:6px"><input type="checkbox" name="add"> Ajouter tout de suite à la liste</label>
+    <label class="inline" style="gap:8px;margin-top:6px"><input type="checkbox" name="add"${catQ.trim() ? " checked" : ""}> Ajouter tout de suite à la liste</label>
     <div class="sheet-sticky btns"><button type="button" class="btn" data-act="catBack">← Catalogue</button><button class="btn primary" type="submit" style="flex:1">Créer</button></div></form>`);
 }
 // add / take off the list (the Carnet's « En plus » articles)
@@ -242,11 +282,12 @@ async function catToggle(t) {
 }
 const catSet = (field, key, val) => cev(`(()=>{const o=Object.assign({},menu[${JSON.stringify(field)}]);if(${JSON.stringify(val)}===null)delete o[${JSON.stringify(key)}];else o[${JSON.stringify(key)}]=${JSON.stringify(val)};menu[${JSON.stringify(field)}]=o;saveMenu();})()`);
 
-const CAT_ACTS = ["catFilter", "catEmojiPick", "catEmojiCategories", "catDel", "catDelYes", "catDelNo", "catUnhide", "catOpen", "catToggle", "catFav", "catProd", "catBack", "catNew", "catFreqPick", "catAdd", "catDueAll", "catSnooze", "catGuessYes", "catGuessNo"];
+const CAT_ACTS = ["catFilter", "catEmojiPick", "catEmojiCategories", "catDel", "catDelYes", "catDelNo", "catUnhide", "catOpen", "catToggle", "catFav", "catProd", "catBack", "catNew", "catFreqPick", "catAdd", "catDueAll", "catSnooze", "catGuessYes", "catGuessNo", "catQuick"];
+const catBusy = new Set();
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-act]"); if (!b || !CAT_ACTS.includes(b.dataset.act)) return;
   const a = b.dataset.act, v = b.dataset.v;
-  const needsCarnet = a !== "catAdd" && a !== "catFav";
+  const needsCarnet = a !== "catAdd" && a !== "catFav" && a !== "catQuick";
   if (needsCarnet && typeof CK !== "undefined" && !CK.ready) {
     if (a === "catOpen") {
       const fav = (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.html === "function") ? mzShopFav.html() : "";
@@ -258,8 +299,8 @@ document.addEventListener("click", e => {
     return;
   }
   switch (a) {
-    case "catOpen": catQ = ""; catF = v === "fav" ? "fav" : ""; catSheet(); break;
-    case "catFilter": catF = v; catQ = ""; catSheet(); break;
+    case "catOpen": catQ = ""; catScroll = 0; catF = v === "fav" ? "fav" : ""; catSheet(); break;
+    case "catFilter": catF = v; catQ = ""; catRefresh(); catScroller().scrollTop = 0; break;
     case "catEmojiCategories": {
       const nameField = document.querySelector("form[data-form=catNew] [name=name], form[data-form=catProd] [name=name]");
       const name = (sheetCtx.catT || (nameField && nameField.value) || "").trim() || "article";
@@ -285,13 +326,33 @@ document.addEventListener("click", e => {
       toast(`${t} retiré du catalogue${rm ? " et de la liste" : ""}.`); catSheet(); pending = true; break;
     }
     case "catUnhide": cev(`(()=>{menu.dailyHidden=(menu.dailyHidden||[]).filter(x=>x!==${JSON.stringify(v)});saveMenu();})()`); toast(`${v} remis dans le catalogue.`); catSheet(true); break;
-    case "catToggle":
+    case "catToggle": {
+      const key = catNk(v);
+      if (catBusy.has(key)) break;
+      catBusy.add(key);
+      const on = b.getAttribute("aria-pressed") === "true";
+      /* Retour immédiat : la coche change sans attendre le serveur. */
+      b.setAttribute("aria-pressed", String(!on));
+      b.closest(".cat-row")?.classList.toggle("on", !on);
+      const chk = b.querySelector(".cat-rchk"); if (chk) chk.textContent = on ? "+" : "✓";
       catToggle(v).then(r => {
         if (!r || r.ok === false) toast((r && r.message) || "Modification de la liste refusée");
-        catSheet(true);
-        pending = true;
+      }).catch(() => toast("Modification de la liste refusée")).finally(() => { catBusy.delete(key); catAfter(); });
+      break;
+    }
+    case "catQuick": {
+      const t = String(v || "").trim(); if (!t) break;
+      const name = t.charAt(0).toUpperCase() + t.slice(1);
+      const adding = catAdd(name);
+      catQ = ""; const field = $("#catQ"); if (field) field.value = "";
+      catRefresh();
+      adding.then(r => {
+        if (!r || r.ok === false) toast((r && r.message) || `${name} n'a pas été ajouté.`);
+        else toast(r.duplicate ? r.message : `${name} ajouté à la liste.`);
+        catAfter();
       });
       break;
+    }
     case "catFav":
       if (typeof mzShopFav !== "undefined" && mzShopFav && typeof mzShopFav.toggle === "function") {
         mzShopFav.toggle(v).then(r => {
@@ -301,14 +362,13 @@ document.addEventListener("click", e => {
         });
       }
       break;
-    case "catProd": catDelAsk = false; catProdSheet(v, b.dataset.g); break;
-    case "catBack": catSheet(); break;
+    case "catProd": catScroll = catScroller().scrollTop; catDelAsk = false; catProdSheet(v, b.dataset.g); break;
+    case "catBack": catSheet(true); break;
     case "catNew": catNewSheet(); break;
     case "catFreqPick": { const f = b.closest("form"); f.querySelector("[name=freq]").value = v; f.querySelector("[name=days]").value = ""; f.querySelectorAll("[data-act=catFreqPick]").forEach(x => x.setAttribute("aria-pressed", x === b)); break; }
     case "catAdd":
       catAdd(v).then(r => {
-        catSheet(true);
-        pending = true;
+        catAfter();
         if (r && r.duplicate) toast(r.message || `${v} est déjà dans la liste.`);
         else if (r && r.ok !== false) toast(`${v} ajouté à la liste.`);
         else toast((r && r.message) || `${v} n'a pas été ajouté.`);
@@ -318,22 +378,24 @@ document.addEventListener("click", e => {
       const C = catData(), due = catDue(C);
       Promise.all(due.map(x => catAdd(x.t))).then(rs => {
         const n = rs.filter(r => r && r.ok !== false).length;
-        catSheet(true);
-        pending = true;
+        catAfter();
         toast(n ? `${n} produit${n > 1 ? "s" : ""} ajouté${n > 1 ? "s" : ""} à la liste.` : "Aucun produit n'a été ajouté.");
       });
       break;
     }
-    case "catSnooze": { const C = catData(), f = C.freq[v] || 7; catSet("dailySnooze", v, addDays(today(), Math.max(2, Math.round(f / 2)))); catSheet(true); pending = true; toast("Reproposé plus tard."); break; }
-    case "catGuessYes": catSet("dailyFreq", v, +b.dataset.f); catSheet(true); pending = true; toast(`${v} : 🔁 ${catFreqLabel(+b.dataset.f).toLowerCase()}.`); break;
-    case "catGuessNo": cev(`(()=>{menu.dailyFreqNo=[...new Set([...(menu.dailyFreqNo||[]),${JSON.stringify(v)}])];saveMenu();})()`); catSheet(true); pending = true; break;
+    case "catSnooze": { const C = catData(), f = C.freq[v] || 7; catSet("dailySnooze", v, addDays(today(), Math.max(2, Math.round(f / 2)))); catAfter(); toast("Reproposé plus tard."); break; }
+    case "catGuessYes": catSet("dailyFreq", v, +b.dataset.f); catAfter(); toast(`${v} : 🔁 ${catFreqLabel(+b.dataset.f).toLowerCase()}.`); break;
+    case "catGuessNo": cev(`(()=>{menu.dailyFreqNo=[...new Set([...(menu.dailyFreqNo||[]),${JSON.stringify(v)}])];saveMenu();})()`); catAfter(); break;
   }
 });
 document.addEventListener("input", e => {
   if (e.target.id !== "catQ") return;
-  catQ = e.target.value; const pos = e.target.selectionStart;
-  catSheet(); const i = $("#catQ"); if (i) { i.focus(); try { i.setSelectionRange(pos, pos); } catch (_) {} }
+  /* Seuls les résultats changent : le champ et le clavier ne bougent pas. */
+  catQ = e.target.value;
+  catRefresh();
+  catScroller().scrollTop = 0;
 });
+document.addEventListener("keydown", e => { if (e.target.id === "catQ" && e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
 document.addEventListener("submit", e => {
   const f = e.target.closest("form[data-form=catProd], form[data-form=catNew]"); if (!f || !CK.ready) return;
   e.preventDefault();
@@ -357,13 +419,13 @@ document.addEventListener("submit", e => {
       const want = !!fd.fav, on = mzShopFav.has(nn);
       if (want !== on) mzShopFav.toggle(nn).then(r => { if (!r || r.ok === false) toast((r && r.message) || "Favori non enregistré"); });
     }
-    toast(nn !== t ? `Renommé en « ${nn} ».` : "Produit enregistré."); catSheet(); pending = true;
+    toast(nn !== t ? `Renommé en « ${nn} ».` : "Produit enregistré."); catSheet(true); pending = true;
   } else {
     const t = (fd.name || "").trim(); if (!t) return;
     cev(`(()=>{const t=${JSON.stringify(t)},g=${JSON.stringify(fd.cat || "Mes produits")};const all=[...(menu.daily||[]),...DAILY.flatMap(x=>x[1])];
       if(!all.some(x=>nk(x)===nk(t))){menu.daily=[...(menu.daily||[]),t];if(g!=="Mes produits")menu.dailyCat=Object.assign({},menu.dailyCat,{[t]:g});}
       saveMenu();})()`);
-    const afterCreate = () => { catQ = ""; catSheet(); pending = true; };
+    const afterCreate = () => { catAfter(); };
     const em = String(fd.emoji || "").trim();
     if (em) {
       try { catSet("dailyEmoji", t, em); } catch (_) {}
@@ -377,8 +439,11 @@ document.addEventListener("submit", e => {
         afterCreate();
       });
     };
-    if (fd.add) {
-      catAdd(t).then(r => {
+    const adding = fd.add ? catAdd(t) : null;
+    /* La fenêtre revient au catalogue tout de suite ; le serveur répond ensuite. */
+    catQ = ""; catScroll = 0; catSheet(); pending = true;
+    if (adding) {
+      adding.then(r => {
         if (r && r.duplicate) toast(`${t} ajouté au catalogue. Déjà dans la liste.`);
         else if (r && r.ok !== false) toast(`${t} ajouté au catalogue et à la liste.`);
         else toast(`${t} ajouté au catalogue. ` + ((r && r.message) || "Pas ajouté aux courses."));

@@ -951,8 +951,10 @@ async function add(key, row) {
   if (mode === "cloud" && key === "shop") {
     if (!row.source) row.source = "x";
     const shopKey = typeof cmShopKey === "function" ? cmShopKey(row) : "";
-    let res = await mzCommitShopChange(null, row, ["name", "qty", "unit", "done", "aisle", "source"]);
-    if (res && res.ok && mzShopInsertFailed(res, shopKey)) {
+    /* Envoi tout de suite : on ne juge du résultat qu'après la réponse du serveur. */
+    let res = await mzCommitShopChange(null, row, ["name", "qty", "unit", "done", "aisle", "source"], { immediate: true });
+    const onServer = () => typeof cmShopServerList === "function" && (cmShopServerList() || []).some(r => r && cmShopKey(r) === shopKey);
+    if (res && res.ok && !res.pending && mzShopInsertFailed(res, shopKey) && !onServer()) {
       res = Object.assign({}, res, {
         ok: false,
         code: res.code || "not_persisted",
@@ -960,9 +962,9 @@ async function add(key, row) {
       });
     }
     mzApplyShopCommit(res);
-    saveLocal(); render();
-    if (!res || res.ok === false || (res.empty && !res.applied)) {
-      mzShopRefuse(res);
+    saveLocal(); softRender();
+    if (!res || res.ok === false || (res.empty && !res.applied && !onServer())) {
+      /* L'écran qui a demandé l'ajout annonce l'échec (une seule fois). */
       row.ok = false;
       row.message = (res && res.message) || row.message;
       return row;
@@ -4401,7 +4403,8 @@ document.addEventListener("submit", async e => {
     case "shopAdd": {
       const name = (fd.name || "").trim(); if (!name) break;
       f.reset(); f.querySelector("input").focus();
-      await add("shop", { name, qty: "", aisle: guessAisle(name), done: false, source: "", added_by: S.me, created_at: new Date().toISOString() });
+      const added = await add("shop", { name, qty: "", aisle: guessAisle(name), done: false, source: "", added_by: S.me, created_at: new Date().toISOString() });
+      if (added && added.ok === false) toast(added.message || "L'article n'a pas été ajouté.");
       break;
     }
     case "member": {
