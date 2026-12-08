@@ -282,6 +282,36 @@ function cmMenuLocalAuthoritative(remoteAt){
   return Number(LS.get("cm_menu_at",0)||0)>(Number(remoteAt)||0);
 }
 // favourites, chosen photos… of recipes this phone does not have (yet): kept as they are, never dropped from the shared carnet
+/* Favori : le registre d'enregistrement ne transporte pas l'espace privé. On envoie donc ce seul changement au serveur,
+   par la même fonction protégée (numéro de révision, fusion à trois voies). Rien d'autre du menu n'est modifié. */
+async function cmCommitFav(id,on){
+  if(typeof mzCloudFirst!=="undefined"&&mzCloudFirst&&!mzCloudFirst.canWriteMetier())return false;
+  try{
+    const sb=await sbc(),owner=stateUid();if(!owner)return false;
+    for(let i=0;i<3;i++){
+      const{data:st,error}=await sb.from("user_state").select("menu,menu_rev").eq("user_id",owner).maybeSingle();
+      if(error||!st||!st.menu)return false;
+      const was=!!(st.menu.priv&&st.menu.priv[id]&&st.menu.priv[id].fav);
+      let done=was===on,o=st.menu.priv&&st.menu.priv[id];
+      if(!done){
+        const next=JSON.parse(J(st.menu));next.priv=next.priv||{};
+        o=Object.assign({},next.priv[id]);if(on)o.fav=true;else delete o.fav;
+        if(Object.keys(o).length)next.priv[id]=o;else delete next.priv[id];
+        const r=await sb.rpc("user_state_commit",{p_owner:owner,p_expected_rev:st.menu_rev,p_base:st.menu,p_next:next,p_touched:{slots:[],fields:["priv"]}});
+        if(r.data&&r.data.error==="rev_mismatch")continue;
+        if(r.error||!r.data||r.data.ok!==true)return false;
+        const p=r.data.menu&&r.data.menu.priv;done=!!(p&&p[id]&&p[id].fav)===on;
+      }
+      if(done){
+        if(recipes[id]){if(on)recipes[id].fav=true;else delete recipes[id].fav;LS.set("cm_recipes",recipes);}
+        if(cloudBase){cloudBase.priv=cloudBase.priv||{};const b=Object.assign({},cloudBase.priv[id]);if(on)b.fav=true;else delete b.fav;
+          if(Object.keys(b).length)cloudBase.priv[id]=b;else delete cloudBase.priv[id];LS.set("cm_cloud_base",cloudBase);}
+      }
+      return done;
+    }
+  }catch(e){console.warn("favori",e);}
+  return false;
+}
 function privNow(){const priv={},po=LS.get("cm_priv_other",{});for(const id in po)if(!recipes[id])priv[id]=po[id];for(const[id,r]of Object.entries(recipes)){const o={};PRIV_F.forEach(k=>{if(r[k]!==undefined&&r[k]!==false)o[k]=r[k];});if(Object.keys(o).length)priv[id]=o;}return priv;}
 // remote = {menu, priv, at}: three-way merge with the last copy both sides agreed on (cm_cloud_base)
 function applyRemoteState(remote){

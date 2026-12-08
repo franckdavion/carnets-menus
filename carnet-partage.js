@@ -522,7 +522,8 @@ document.addEventListener("click",e=>{
   else if(a==="pkindLight"){pickLight=!pickLight;renderPick();}
   else if(a==="pkindFav"||a==="pickFavMode"){pickFav=!pickFav;syncFavMode();renderSugg();renderPick();if(pickFav)$("#pickQ").focus();}
   else if(a==="fav"){const r=recipes[id];if(!r)return;const nr=Object.assign({},r);if(nr.fav)delete nr.fav;else nr.fav=true;
-    saveRecipe(id,nr);toast(nr.fav?"Ajoutée aux favoris":"Retirée des favoris");}
+    saveRecipe(id,nr);toast(nr.fav?"Ajoutée aux favoris":"Retirée des favoris");
+    if(typeof cmCommitFav==="function"&&typeof cloudOn==="function"&&cloudOn())cmCommitFav(id,!!nr.fav).then(ok=>{if(ok)render();else toast("Favori non enregistré : réessayez avec du réseau");});}
   else if(a==="viewRec")openRecSheet(id);
   else if(a==="closeRec"){if(fromMz){fromMz=false;location.assign(APP_URL+"maison/");return;}$("#recSheet").hidden=true;}
   else if(a==="recInList"){const rid=recSheetId;$("#recSheet").hidden=true;openRecipe(rid);}
