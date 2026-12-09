@@ -1402,6 +1402,9 @@ async function mzPushGoogleMeals(verbose) {
       const i = days.indexOf(dn);
       if (i < 0) continue;
       const date = addDays(wk, i);
+      // Le serveur ne relit dans Google que [aujourd'hui − 2 j ; + 28 j] : tout envoi hors de cette fenêtre
+      // paraît « nouveau » à chaque fois, se réécrit en boucle et fait sauter le quota Google (synchronisation partielle).
+      if (date < addDays(today(), -1) || date > addDays(today(), 26)) continue;
       const title = (sl.note && String(sl.note).trim())
         || (sl.left ? "Restes : " + String(sl.left).trim() : "")
         || (names[sl.id] || "")

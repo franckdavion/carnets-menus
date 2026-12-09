@@ -744,6 +744,7 @@ function rGoogleMealDesired() {
     const extra = typeof item === "object" && item && item.d ? String(item.d) : "";
     const [date, meal] = k.split("|"), t = times[meal] || times.soir;
     if (meal !== "midi" && meal !== "soir") continue;
+    if (date < addDays(today(), -1) || date > addDays(today(), 26)) continue; // fenêtre relue par le serveur
     desired["carnet" + date.replace(/-/g, "") + meal] = {
       summary: (meal === "midi" ? "Midi : " : "Soir : ") + name,
       start: { dateTime: date + "T" + t[0] + ":00", timeZone: "Europe/Paris" },
