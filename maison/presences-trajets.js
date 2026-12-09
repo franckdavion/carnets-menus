@@ -152,16 +152,63 @@ function ptPlaceForm(place,draft={}) {
   // Ajouter une destination depuis un rendez-vous ne doit jamais créer
   // involontairement un second domicile.
   const isHome=place?place.is_home:(!draft.tripKey&&!ptHome());
-  const disabled=!!ptHome() && (!place || !place.is_home);
+  const homeLocked=!!ptHome() && (!place || !place.is_home);
+  const hasCoords=!!(place&&Number.isFinite(place.longitude)&&Number.isFinite(place.latitude));
+  const keywords=place?.keywords||draft.keywords||"";
+  PT.geoResults=[];
   openSheet(place?"Modifier le lieu":"Ajouter un lieu",'<form data-form="ptPlace">'+
-    '<label class="field"><span class="label">Nom du lieu</span><input class="input" name="label" required maxlength="90" value="'+ptEsc(place?.label||draft.label||(isHome?"Domicile":""))+'" placeholder="Ex. Flixecourt ou Orthophoniste"></label>'+
-    '<label class="field"><span class="label">Commune ou adresse précise</span><input class="input" name="address" required maxlength="400" value="'+ptEsc(place?.address||draft.address||"")+'" placeholder="Ex. Flixecourt, ou 12 rue du Centre, Flixecourt"></label>'+
-    '<p class="muted small">La commune seule suffit par défaut : les kilomètres seront estimés entre communes. Indiquez une rue uniquement si vous souhaitez plus de précision.</p>'+
-    '<label class="field"><span class="label">Abréviations Google Agenda (facultatif)</span><input class="input" name="keywords" maxlength="300" value="'+ptEsc(place?.keywords||draft.keywords||"")+'" placeholder="Ex. PP, ping-pong"></label>'+
-    '<label class="field"><input type="checkbox" name="is_home" '+(isHome?'checked':'')+' '+(disabled?'disabled':'')+'> Lieu de départ par défaut (domicile)</label>'+
-    (disabled?'<p class="muted small">Pour changer le domicile, modifiez d’abord la fiche « Domicile ».</p>':'')+
-    '<p class="muted small">Le lieu est vérifié avec la Géoplateforme. Pour une commune, la distance est une estimation routière et non le trajet exact jusqu’au cabinet ou à la salle.</p>'+
-    '<div class="sheet-sticky btns"><button class="btn primary block" type="submit">Vérifier et enregistrer</button></div></form>',{ptPlace:place?.id||"",ptReturnTrip:draft.tripKey||""});
+    '<label class="field"><span class="label">Où est ce lieu ?</span>'+
+    '<input class="input" name="address" data-pt-geo required maxlength="400" autocomplete="off" autocapitalize="off" enterkeyhint="search" value="'+ptEsc(place?.address||draft.address||"")+'" placeholder="Tapez une commune, une adresse ou un nom de lieu">'+
+    '<input type="hidden" name="geo_lon" value="'+(hasCoords?ptEsc(place.longitude):"")+'"><input type="hidden" name="geo_lat" value="'+(hasCoords?ptEsc(place.latitude):"")+'">'+
+    '<input type="hidden" name="geo_label" value="'+(hasCoords?ptEsc(place.address):"")+'"></label>'+
+    '<div class="pt-geo-status small muted" data-pt-geo-status>'+(hasCoords?'✅ Lieu repéré sur la carte.':'Choisissez une proposition dans la liste pour être sûr du lieu.')+'</div>'+
+    '<div class="pt-suggest" data-pt-suggest role="listbox" aria-label="Propositions de lieux"></div>'+
+    '<label class="field"><span class="label">Nom affiché</span><input class="input" name="label" required maxlength="90" value="'+ptEsc(place?.label||draft.label||(isHome?"Domicile":""))+'" placeholder="Ex. Flixecourt ou Orthophoniste"></label>'+
+    '<p class="muted small">Le nom se remplit tout seul à partir de votre choix ; vous pouvez le changer. La commune seule suffit : les kilomètres seront estimés entre communes.</p>'+
+    '<details class="pt-more"'+(keywords||(isHome&&!homeLocked)?' open':'')+'><summary>Options</summary>'+
+    '<label class="field"><span class="label">Mots de Google Agenda qui désignent ce lieu</span><input class="input" name="keywords" maxlength="300" value="'+ptEsc(keywords)+'" placeholder="Ex. PP, ping-pong">'+
+    '<small class="muted">Si le titre d’un rendez-vous contient l’un de ces mots, ce lieu est proposé automatiquement.</small></label>'+
+    (homeLocked?'':'<label class="field"><input type="checkbox" name="is_home" '+(isHome?'checked':'')+'> C’est le domicile (départ par défaut)</label>')+
+    '</details>'+
+    '<div class="sheet-sticky btns"><button class="btn primary block" type="submit">Enregistrer le lieu</button></div></form>',{ptPlace:place?.id||"",ptReturnTrip:draft.tripKey||""});
+}
+// Propositions de lieux pendant la saisie (service public de complétion de la Géoplateforme, comme la recherche d'adresse).
+let ptGeoTimer=0,ptGeoSeq=0;
+function ptGeoKind(r){
+  if(r.kind==="administratif"||(r.poiType||[]).includes("commune"))return {icon:"🏘️",name:r.names?.[0]||r.city||String(r.fulltext||"").split(",")[0],commune:true};
+  if(r.country==="StreetAddress")return {icon:"📍",name:r.street?(r.kind==="housenumber"?String(r.fulltext||"").split(",")[0]:r.street):(r.city||""),commune:false};
+  return {icon:"🏢",name:r.names?.[0]||String(r.fulltext||"").split(",")[0],commune:false};
+}
+async function ptGeoSuggest(input){
+  const q=input.value.trim(), box=input.closest("form")?.querySelector("[data-pt-suggest]");
+  if(!box)return;
+  if(q.length<3){box.innerHTML="";PT.geoResults=[];return;}
+  const seq=++ptGeoSeq;
+  try{
+    const r=await fetch("https://data.geopf.fr/geocodage/completion/?text="+encodeURIComponent(q)+"&type=StreetAddress,PositionOfInterest&maximumResponses=6",{cache:"no-store"});
+    if(!r.ok)throw new Error("HTTP "+r.status);
+    const j=await r.json();
+    if(seq!==ptGeoSeq)return; // une saisie plus récente a pris le relais
+    const seen=new Set();
+    PT.geoResults=(j.results||[]).filter(x=>Number.isFinite(+x.x)&&Number.isFinite(+x.y)).filter(x=>{
+      const key=PRTR.norm(ptGeoKind(x).name)+"|"+(x.zipcode||""); // une seule ligne par nom et code postal
+      if(seen.has(key))return false;seen.add(key);return true;}).slice(0,6);
+    box.innerHTML=PT.geoResults.length?PT.geoResults.map((x,i)=>{const k=ptGeoKind(x);
+      return '<button type="button" class="pt-suggest-item" role="option" data-act="ptGeoPick" data-i="'+i+'"><span aria-hidden="true">'+k.icon+'</span><span><b>'+ptEsc(k.name)+'</b><small>'+ptEsc(x.fulltext||"")+'</small></span></button>';}).join(""):
+      '<p class="muted small" style="margin:6px 2px">Aucune proposition : essayez le nom de la commune, puis la rue.</p>';
+  }catch(e){if(seq===ptGeoSeq)box.innerHTML='<p class="muted small" style="margin:6px 2px">Propositions indisponibles pour le moment. Vous pouvez quand même saisir le lieu : il sera vérifié à l’enregistrement.</p>';}
+}
+function ptGeoPick(i){
+  const form=document.querySelector('#sheetIn form[data-form="ptPlace"]'),r=(PT.geoResults||[])[i];
+  if(!form||!r)return;
+  const k=ptGeoKind(r), address=k.commune?(r.names?.[0]||r.city||String(r.fulltext||"").split(",")[0]):String(r.fulltext||"");
+  const set=(n,v)=>{const el=form.elements[n];if(el)el.value=v;};
+  set("address",address);set("geo_lon",r.x);set("geo_lat",r.y);set("geo_label",address);
+  const label=form.elements.label;
+  if(label&&(!label.value.trim()||label.dataset.auto==="1")){label.value=k.name.slice(0,90);label.dataset.auto="1";}
+  const st=form.querySelector("[data-pt-geo-status]");if(st)st.textContent="✅ Lieu repéré : "+(r.fulltext||address);
+  const box=form.querySelector("[data-pt-suggest]");if(box)box.innerHTML="";
+  PT.geoResults=[];
 }
 // Google Agenda peut fournir « Vignacourt, 80650 Vignacourt, France » :
  // c'est une commune, et non une adresse de rue.
@@ -198,9 +245,16 @@ async function ptSavePlace(form) {
   if(is_home&&ptHome()&&ptHome().id!==id){toast("Modifiez le domicile existant.");return;}
   const btn=form.querySelector("[type=submit]");if(btn)btn.disabled=true;
   try{
-    const coords=await ptGeo(address);
-    const ok=confirm("Adresse trouvée : "+coords.label+"\n\nEst-ce bien ce lieu ?");
-    if(!ok)return;
+    // Choix fait dans la liste de propositions : coordonnées connues, rien d'autre à confirmer.
+    const lon=Number(fd.get("geo_lon")),lat=Number(fd.get("geo_lat")),picked=String(fd.get("geo_label")||"");
+    let coords;
+    if(fd.get("geo_lon")&&fd.get("geo_lat")&&Number.isFinite(lon)&&Number.isFinite(lat)&&picked&&picked===address){
+      coords={lon,lat,label:picked};
+    }else{
+      coords=await ptGeo(address);
+      const ok=confirm("Adresse trouvée : "+coords.label+"\n\nEst-ce bien ce lieu ?");
+      if(!ok)return;
+    }
     // Relire la base juste avant l'écriture (deux appareils peuvent ajouter un lieu).
     const current=await sb.from("child_trip_places").select("id,label,address,keywords,is_home").eq("household_id",S.hh.id);
     if(current.error)throw current.error;
@@ -540,11 +594,19 @@ async function ptCalculate(){
       " Vous pouvez essayer une adresse plus précise ou utiliser « Saisir les km réels ».";}
 }
 async function ptSaveTrip(form) {
-  const ev=PT.suggestions.find(x=>x.key===sheetCtx?.ptTrip),calc=PT.calculated;
-  if(!ev||!calc||calc.key!==ev.key||calc.signature!==JSON.stringify(ptFields(form))){
-    toast("Calculez d’abord les kilomètres pour ce trajet.");return;
+  const ev=PT.suggestions.find(x=>x.key===sheetCtx?.ptTrip);
+  let calc=PT.calculated;
+  const fresh=()=>!!(ev&&calc&&calc.key===ev.key&&calc.signature===JSON.stringify(ptFields(form)));
+  if(ev&&ev.day>today()){toast("Impossible de confirmer un trajet futur.");return;}
+  if(ev&&!fresh()){
+    // Un seul geste : on calcule les kilomètres, puis on demande de valider la distance obtenue.
+    const b0=form.querySelector('[type="submit"]');if(b0)b0.disabled=true;
+    try{await ptCalculate();}finally{if(b0&&b0.isConnected)b0.disabled=false;}
+    calc=PT.calculated;
+    if(!fresh()){toast("Calcul impossible : corrigez les adresses ou saisissez les km réels.");return;}
+    if(!confirm("Distance calculée : "+ptFmt(calc.km)+" km au total ("+calc.from+" → "+calc.to+").\n\nConfirmer ce déplacement ?"))return;
   }
-  if(ev.day>today()){toast("Impossible de confirmer un trajet futur.");return;}
+  if(!fresh()){toast("Calculez d’abord les kilomètres pour ce trajet.");return;}
   const keys=new FormData(form).getAll("pt_group");
   const extras=keys.map(key=>PT.suggestions.find(x=>x.key===key));
   if(extras.some(x=>!x)||extras.length>11){
@@ -934,6 +996,7 @@ document.addEventListener("click",async e=>{
   else if(a==="ptBatchStart")ptBatchStart();
   else if(a==="ptBatchStop")ptBatchStop();
   else if(a==="ptCals")ptCalendarsSheet();
+  else if(a==="ptGeoPick")ptGeoPick(Number(b.dataset.i));
   else if(a==="ptPlaceNew")ptPlaceForm(null);
   else if(a==="ptPlaceEdit")ptPlaceForm(ptPlaceById(v));
   else if(a==="ptTrip"){const ev=PT.suggestions.find(x=>x.key===v);if(ev)ptTripForm(ev);}
@@ -976,6 +1039,14 @@ document.addEventListener("change",e=>{
   if(trip){PT.calculated=null;ptUpdateTripFields(trip);}
 });
 document.addEventListener("input",e=>{
+  if(e.target.matches("[data-pt-geo]")){
+    // toute modification du texte annule le lieu précédemment choisi
+    const f=e.target.form;
+    if(f){["geo_lon","geo_lat","geo_label"].forEach(n=>{if(f.elements[n])f.elements[n].value="";});
+      const st=f.querySelector("[data-pt-geo-status]");if(st)st.textContent="Choisissez une proposition dans la liste pour être sûr du lieu.";}
+    clearTimeout(ptGeoTimer);ptGeoTimer=setTimeout(()=>ptGeoSuggest(e.target),300);
+  }
+  if(e.target.matches('form[data-form="ptPlace"] [name="label"]'))e.target.dataset.auto="";
   if(e.target.closest('form[data-form="ptTrip"]'))PT.calculated=null;
 });
 document.addEventListener("submit",async e=>{

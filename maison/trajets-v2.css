@@ -71,3 +71,13 @@
 .pt-v2 .pt-cta-two .btn{flex:1;min-width:0;white-space:nowrap}
 .pt-v2 .pt-cta-space{height:96px}
 .pt-v2 .pt-hint{margin:2px 2px 0}
+
+/* Ajout d'un lieu : propositions pendant la saisie */
+.pt-suggest{display:grid;gap:6px;margin:-4px 0 10px}
+.pt-suggest-item{display:flex;gap:10px;align-items:center;text-align:left;width:100%;padding:10px 12px;border:1px solid rgba(123,213,255,.4);border-radius:14px;background:rgba(7,31,68,.55);color:inherit;font:inherit;cursor:pointer}
+.pt-suggest-item:active{background:rgba(30,109,184,.45)}
+.pt-suggest-item>span:first-child{font-size:20px;flex:none}
+.pt-suggest-item b{display:block;font-size:15px}
+.pt-suggest-item small{display:block;color:var(--muted);font-size:12px;line-height:1.35}
+.pt-geo-status{margin:-6px 2px 10px}
+.pt-more{margin:4px 0 10px}.pt-more>summary{cursor:pointer;color:#85d6ff;font-weight:700;padding:6px 2px}
