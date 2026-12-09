@@ -755,6 +755,11 @@ function rGoogleMealDesired() {
   }
   return desired;
 }
+// L'état de l'agenda Google n'est montré que s'il y a quelque chose à savoir (envoi en cours, retard, erreur).
+function rGMealNeedsAttention() {
+  const s = rGMealStatus;
+  return !!(rGMealBusy || (s && (s.skipped === "busy" || s.skipped === "cooldown" || s.partial || s.error)));
+}
 function rGoogleMealsHint() {
   const s = rGMealStatus;
   if (rGMealBusy) return "Envoi vers l’agenda Google Repas…";
@@ -1818,14 +1823,7 @@ VIEWS.repas = function () {
   let out = `<div class="weeknav" style="margin-top:0"><button class="icon-btn plain" data-act="rWeek" data-v="-7" aria-label="Semaine précédente">${I.left}</button>
       <strong>${rWeek === cur ? "Cette semaine" : rWeek === addDays(cur, 7) ? "Semaine prochaine" : "Semaine du " + esc(fmtShort(rWeek))}</strong>
       <button class="icon-btn plain" data-act="rWeek" data-v="7" aria-label="Semaine suivante">${I.right}</button></div>
-    <div class="r-intro"><span aria-hidden="true">🗓️</span><div><strong>Préparez vos repas de la semaine</strong><small>Touchez un repas pour sa fiche. Appui long pour en changer, le retirer ou le déplacer.</small></div></div>
-    <div class="btns" style="margin-top:10px"><button class="btn primary" data-act="rPropose" style="flex:1">✨ Proposer ma semaine</button><button class="btn" data-act="rPrefs" aria-label="Réglages de la proposition">⚙️ Réglages</button></div>
-    <div class="btns" style="margin-top:8px"><button class="btn block" type="button" data-act="mzNewRecipe">＋ Ajouter une recette</button></div>
-    <p class="muted small" style="margin:8px 2px 0">${esc(rGoogleMealsHint())} <button type="button" class="linkbtn small" data-act="rGoogleMeals">Mettre à jour maintenant</button></p>
-    <details class="r-legend-fold"><summary>États des repas</summary>
-    <div class="r-legend" aria-label="Légende des états des repas">
-      ${MEAL_STATES.map(st=>`<span class="r-legend-item"><i class="r-meal-badge ${mealBadgeClass(st)}">${mealBadgeLabel(st)}</i><small>${({"Proposé":"À valider","Gardé":"Confirmé","En courses":"À acheter","Courses faites":"Coché au caddie","Terminé":"Cuisiné"})[st]}</small></span>`).join("")}
-    </div></details>`;
+    <div class="r-actions"><button class="btn primary" type="button" data-act="rPropose">✨ Proposer ma semaine</button><button class="btn" type="button" data-act="mzNewRecipe">＋ Recette</button><button class="icon-btn" type="button" data-act="rPrefs" aria-label="Réglages de la proposition" title="Réglages de la proposition">⚙️</button></div>${rGMealNeedsAttention() ? `<p class="r-sync">⚠️ ${esc(rGoogleMealsHint())} <button type="button" class="linkbtn small" data-act="rGoogleMeals">Mettre à jour maintenant</button></p>` : ""}`;
   for (let i = 0; i < 7; i++) {
     const day = addDays(rWeek, i), dn = RDAYS[i];
     out += `<section class="day-card ${day === d ? "today" : ""}" data-day="${dn}"><header><h3>${dn}<span>${esc(fmtShort(day))}</span></h3></header>`;
@@ -1845,6 +1843,8 @@ VIEWS.repas = function () {
     }
     out += `</section>`;
   }
+  const legendHtml = MEAL_STATES.map(st => `<span class="r-legend-item"><i class="r-meal-badge ${mealBadgeClass(st)}">${mealBadgeLabel(st)}</i><small>${({"Proposé":"À valider","Gardé":"Confirmé","En courses":"À acheter","Courses faites":"Coché au caddie","Terminé":"Cuisiné"})[st]}</small></span>`).join("");
+  out += `<details class="r-legend-fold"><summary>ℹ️ Aide et légende</summary><p class="muted small" style="margin:0 2px 8px">Touchez un repas pour sa fiche. Appui long pour en changer, le retirer ou le déplacer.</p><div class="r-legend" aria-label="Légende des états des repas">${legendHtml}</div></details>`;
   return out;
 };
 

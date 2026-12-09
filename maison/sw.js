@@ -1,6 +1,6 @@
 // Mise à jour iPhone : chaque ouverture de l'icône prend la page sur le réseau.
 // Pas de cache HTML (c'était la page blanche). Les scripts gardent leur ?v=.
-const BUILD = "20261208b1";
+const BUILD = "20261209k1";
 self.addEventListener("install", event => {
   event.waitUntil(self.skipWaiting());
 });
