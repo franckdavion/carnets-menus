@@ -584,15 +584,17 @@ async function ptSaveTrip(form) {
 // Un rendez-vous ou toute la sortie : enregistrement atomique des marques
 // d'exclusion. Un événement confirmé (marque « counted ») ne peut être écarté
 // une deuxième fois grâce à la contrainte unique Supabase.
-async function ptIgnoreSelection(events) {
+async function ptIgnoreSelection(events,opts) {
   const unique=[...new Map(events.flatMap(ev=>ptEventIds(ev).map(child_id=>
     [child_id+"|"+ev.fingerprint,{...ev,child_id}]))).values()];
   if(!unique.length)return;
   const names=unique.map(ev=>(prChild(ev.child_id)?.first_name||"Enfant")+" : "+ev.title);
   const eventCount=new Set(unique.map(ev=>ev.key)).size;
+  const bulk=opts&&opts.bulk;
+  const shown=names.slice(0,12).join("\n")+(names.length>12?"\n… et "+(names.length-12)+" autre(s)":"");
   const question=eventCount===1
     ?"Ignorer « "+unique[0].title+" » pour tous les enfants concernés ?"
-    :"Ignorer les "+eventCount+" rendez-vous de cette sortie ?\n\n"+names.join("\n");
+    :"Ignorer "+(bulk?"ces "+eventCount+" rendez-vous sélectionnés":"les "+eventCount+" rendez-vous de cette sortie")+" ?\n\n"+shown;
   if(!confirm(question+"\n\n0 km sera comptabilisé. Aucun rendez-vous Google ne sera modifié. Vous pourrez rétablir chaque exclusion."))return;
   const rows=unique.map(ev=>({
     household_id:S.hh.id,child_id:ev.child_id,calendar_id:ev.calendar,
@@ -608,11 +610,17 @@ async function ptIgnoreSelection(events) {
     PT.suggestions=PT.suggestions.filter(ev=>!ptEventIds(ev).some(id=>denied.has(id+"|"+ev.fingerprint)));
     PT.calculated=null;
     closeSheet();ptBatchAdvance(unique);softRender();
-    toast(eventCount===1?"Rendez-vous écarté (0 km).":"Sortie écartée : "+eventCount+" rendez-vous, 0 km.");
+    toast(eventCount===1?"Rendez-vous écarté (0 km).":(bulk?eventCount+" rendez-vous écartés (0 km).":"Sortie écartée : "+eventCount+" rendez-vous, 0 km."));
   }catch(e){
     toast("Impossible d'écarter : "+(/duplicate|23505|unique/i.test(e.message||"")
       ?"au moins un de ces rendez-vous a déjà été traité. Actualisez les trajets.":e.message));
   }
+}
+// Ignorer d'un coup tous les déplacements cochés (0 km) ; les rendez-vous groupés (coiffeur…) partent ensemble.
+async function ptIgnoreSelected() {
+  const events=ptSelectedTrips().filter(x=>PT.selected.has(x.event.key)).flatMap(x=>x.group);
+  if(!events.length){toast("Cochez au moins un déplacement à ignorer.");return;}
+  await ptIgnoreSelection(events,{bulk:true});
 }
 async function ptIgnore(key) {
   const ev=PT.suggestions.find(x=>x.key===key);
@@ -779,11 +787,11 @@ function ptTripsView(){
   const syncText=PT.syncing?"Lecture de Google Agenda…":PT.syncError?"Google : "+ptEsc(PT.syncError):
     PT.syncedAt?"Google Agenda actualisé à "+new Date(PT.syncedAt).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}):"Synchronisation Google en attente";
   const suggestBlock='<section class="pt-panel"><div class="pt-panel-title"><h3>Déplacements proposés</h3><small>'+syncText+'</small></div>'+
-    (displayed.length?'<div class="pt-select-tools"><button type="button" data-act="ptSelectAll"'+(!eligible?' disabled':'')+'>Tout cocher</button>'+
+    (displayed.length?'<p class="muted small pt-hint">Cochez des déplacements, puis enregistrez-les ou ignorez-les d’un coup (0 km).</p><div class="pt-select-tools"><button type="button" data-act="ptSelectAll"'+(!eligible?' disabled':'')+'>Tout cocher</button>'+
     '<button type="button" data-act="ptClearSelection"'+(!chosen?' disabled':'')+'>Tout décocher</button></div>'+cards:
     '<div class="pt-empty"><b>Aucun trajet à vérifier</b><p>Les trajets confirmés sont dans l’historique. Vous pouvez relire Google Agenda avec ↻.</p></div>')+
-    '</section><div class="pt-fixed-cta"><button type="button" class="btn primary block" data-act="ptBatchStart"'+(!chosen?' disabled':'')+'>'+
-    (chosen?'Examiner et enregistrer '+chosen+' trajet'+(chosen>1?'s':''):'Sélectionner les trajets à enregistrer')+'</button></div>';
+    '</section>'+(chosen?'<div class="pt-fixed-cta pt-cta-two"><button type="button" class="btn primary" data-act="ptBatchStart">Enregistrer ('+chosen+')</button>'+
+    '<button type="button" class="btn danger" data-act="ptIgnoreSelected">Ignorer ('+chosen+')</button></div><div class="pt-cta-space" aria-hidden="true"></div>':'');
   const ignored=(PT.marks||[]).filter(m=>m.decision==="ignored"&&m.day>=from&&m.day<=to&&(!PT.child||m.child_id===PT.child));
   const automaticallyExcluded=(PT.ruleExcluded||[]).filter(x=>ptIncludesChild(x,PT.child));
   const ignoredHtml='<section class="pr-panel"><details><summary><strong>Rendez-vous écartés ('+ignored.length+')</strong> — 0 km</summary>'+
@@ -922,6 +930,7 @@ document.addEventListener("click",async e=>{
   else if(a==="ptSync")ptRefresh();
   else if(a==="ptSelectAll")ptSelectAll();
   else if(a==="ptClearSelection")ptClearSelection();
+  else if(a==="ptIgnoreSelected")ptIgnoreSelected();
   else if(a==="ptBatchStart")ptBatchStart();
   else if(a==="ptBatchStop")ptBatchStop();
   else if(a==="ptCals")ptCalendarsSheet();

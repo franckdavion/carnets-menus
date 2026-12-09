@@ -65,3 +65,9 @@
 @media(max-width:380px){.pt-v2 .pt-top h2{font-size:23px}.pt-v2 .pt-icon-btn{width:39px;height:39px}.pt-v2 .pt-stats strong{font-size:19px}.pt-v2 .pt-monthbar .pr-arrow{width:40px;flex-basis:40px}}
 @media(max-height:650px){.pt-v2 .pt-fixed-cta{bottom:calc(89px + env(safe-area-inset-bottom,0px))}}
 @media(prefers-reduced-motion:reduce){.pt-v2 .pt-trip{transition:none}}
+
+/* Barre d'action : visible seulement quand des déplacements sont cochés ; Enregistrer ou Ignorer d'un coup. */
+.pt-v2 .pt-cta-two{display:flex;gap:8px}
+.pt-v2 .pt-cta-two .btn{flex:1;min-width:0;white-space:nowrap}
+.pt-v2 .pt-cta-space{height:96px}
+.pt-v2 .pt-hint{margin:2px 2px 0}
