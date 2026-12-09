@@ -170,7 +170,7 @@ function ptPlaceForm(place,draft={}) {
     '<small class="muted">Si le titre d’un rendez-vous contient l’un de ces mots, ce lieu est proposé automatiquement.</small></label>'+
     (homeLocked?'':'<label class="field"><input type="checkbox" name="is_home" '+(isHome?'checked':'')+'> C’est le domicile (départ par défaut)</label>')+
     '</details>'+
-    '<div class="sheet-sticky btns"><button class="btn primary block" type="submit">Enregistrer le lieu</button></div></form>',{ptPlace:place?.id||"",ptReturnTrip:draft.tripKey||""});
+    '<div class="sheet-sticky btns"><button class="btn primary block" type="submit">Enregistrer le lieu</button>'+(place&&!place.is_home?'<button type="button" class="btn danger block" data-act="ptPlaceDelete" data-v="'+ptEsc(place.id)+'">Supprimer ce lieu</button>':'')+'</div></form>',{ptPlace:place?.id||"",ptReturnTrip:draft.tripKey||""});
 }
 // Propositions de lieux pendant la saisie (service public de complétion de la Géoplateforme, comme la recherche d'adresse).
 let ptGeoTimer=0,ptGeoSeq=0;
@@ -273,6 +273,35 @@ async function ptSavePlace(form) {
   finally{if(btn&&btn.isConnected)btn.disabled=false;}
 }
 const ptPlaceById = id => (PT.places||[]).find(p=>p.id===id);
+// Lieu indiqué dans le rendez-vous Google : une fois le trajet confirmé (donc vérifié par vous), il rejoint les lieux
+// habituels. Rien n'est ajouté si un lieu équivalent existe déjà ou si l'adresse ne peut pas être repérée.
+async function ptAutoPlace(ev,f){
+  if(!ev||f.destination!=="google")return null;
+  const loc=String(ev.location||"").trim();
+  if(!loc)return null;
+  const address=ptCommuneSuggestion(loc);
+  if(!address)return null;
+  const first=loc.split(",")[0].trim();
+  const gc=ptGoogleCommune(loc);
+  const label=(gc?gc.name:ptIsCommune(address)?address:(PRTR.norm(ev.title).includes("pp")?"Ping-pong":first)).slice(0,90);
+  if(PRTR.duplicatePlace({label,address,keywords:""},PT.places||[],""))return null;
+  const coords=await ptGeo(address);
+  const current=await sb.from("child_trip_places").select("id,label,address,keywords,is_home").eq("household_id",S.hh.id);
+  if(current.error||PRTR.duplicatePlace({label,address:coords.label,keywords:""},current.data||[],""))return null;
+  const {data,error}=await sb.from("child_trip_places").insert({household_id:S.hh.id,label,address:coords.label,keywords:"",is_home:false,longitude:coords.lon,latitude:coords.lat}).select("id");
+  if(error)return null;
+  return {id:data?.[0]?.id,label};
+}
+// Retire un lieu habituel (jamais le domicile). Les trajets déjà confirmés gardent leur texte : rien n'est modifié.
+async function ptRemovePlace(id,silent){
+  const place=ptPlaceById(id);
+  if(!place||place.is_home){toast("Le domicile ne peut pas être supprimé : modifiez-le à la place.");return;}
+  if(!silent&&!confirm("Supprimer le lieu « "+place.label+" » ?\n\nLes trajets déjà confirmés ne changent pas. Vous pourrez le rajouter plus tard."))return;
+  const {error}=await sb.from("child_trip_places").delete().eq("id",id).eq("household_id",S.hh.id);
+  if(error){toast("Impossible de supprimer le lieu : "+error.message);return;}
+  closeSheet();await ptLoad(true);softRender();
+  toast("Lieu « "+place.label+" » supprimé.");
+}
 
 function ptCalendarsSheet() {
   const picked=new Set(prSet().trip_cals||prSet().cals||[]);
@@ -343,7 +372,7 @@ function ptTripForm(ev,presetDestinationId=""){
     ptOptions(dst?.id||(!ev.location?"other":"google"))+'</select></label>'+
     '<label class="field"><span class="label">Autre destination, si sélectionnée</span><input class="input" name="destination_text" placeholder="Adresse du lieu"></label>'+
     (dst?'<p class="muted small">Lieu favori : '+ptEsc(dst.label)+'. Inutile de saisir une adresse dans Google.</p>':
-      ev.location?'<p class="muted small">Commune ou lieu fourni par Google Agenda : '+ptEsc(ev.location)+'</p>':
+      ev.location?'<p class="muted small">Commune ou lieu fourni par Google Agenda : '+ptEsc(ev.location)+'. Une fois le trajet confirmé, il sera ajouté automatiquement à vos lieux habituels (vous pourrez le modifier ou le supprimer).</p>':
       '<p class="muted small">Choisissez une commune ou un lieu favori, sans obligation de renseigner une rue.</p>')+
     (dst&&ptGoogleDifferent(ev,dst)?'<div class="pr-note warn"><b>Vérifier le lieu :</b> Google indique « '+ptEsc(ev.location)+
       ' » et le favori suggère « '+ptEsc(dst.label)+' — '+ptEsc(dst.address)+
@@ -626,17 +655,21 @@ async function ptSaveTrip(form) {
     child_id,calendar_id:x.calendar,event_id:x.event_id,
     event_fingerprint:x.fingerprint,title:x.title,day:x.day
   })));
+  const fields=ptFields(form);
   const btn=form.querySelector('[type="submit"]');if(btn)btn.disabled=true;
   try{
     // La fonction SQL écrit le trajet et ses liens dans une seule transaction.
     // Unicité par enfant et rendez-vous : aucune deuxième comptabilisation.
     const {error}=await sb.rpc("confirm_child_trip_group",{p_trip:row,p_events:linked});
     if(error)throw error;
+    let added=null;
+    try{added=await ptAutoPlace(ev,fields);}catch(_){added=null;} // sans conséquence : le trajet est déjà enregistré
     PT.calculated=null;closeSheet();
     await ptLoad(true);
     PT.suggestions=PT.suggestions.filter(x=>!selected.some(e=>e.key===x.key));
     ptBatchAdvance(selected);
     softRender();
+    if(added&&added.id)setTimeout(()=>toast("Lieu « "+added.label+" » ajouté aux lieux habituels (depuis l'agenda).","Annuler",()=>ptRemovePlace(added.id,true)),600);
     toast(selected.length>1?"Un seul aller-retour enregistré pour "+selected.length+" rendez-vous.":
       ptEventIds(ev).length>1?"Un seul déplacement enregistré pour "+ptEventIds(ev).length+" enfants.":"Trajet confirmé et enregistré.");
   }catch(e){toast("Trajet non enregistré : "+(/duplicate|unique|23505/i.test(e.message||"")?
@@ -996,6 +1029,7 @@ document.addEventListener("click",async e=>{
   else if(a==="ptBatchStart")ptBatchStart();
   else if(a==="ptBatchStop")ptBatchStop();
   else if(a==="ptCals")ptCalendarsSheet();
+  else if(a==="ptPlaceDelete")ptRemovePlace(v);
   else if(a==="ptGeoPick")ptGeoPick(Number(b.dataset.i));
   else if(a==="ptPlaceNew")ptPlaceForm(null);
   else if(a==="ptPlaceEdit")ptPlaceForm(ptPlaceById(v));
