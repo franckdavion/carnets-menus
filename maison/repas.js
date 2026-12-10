@@ -2238,8 +2238,22 @@ function mealSlotSheet(k) {
         <div class="meal-compose-item meal-compose-side"><b>🍰 Dessert</b>${x.des ? `<span>${esc(x.des)}</span><button class="linkbtn small" data-act="rSide" data-v="${esc(k)}" data-r="dessert">Retirer</button>` : `<button class="btn" data-act="rChoose" data-v="${esc(k)}" data-r="dessert">+ Ajouter un dessert</button>`}</div>
       </div></details>
       <details class="mf-plus"><summary>⋯ Autres actions</summary>
-        <div class="btns"><button type="button" class="btn block" data-act="rRename" data-v="${esc(k)}">✏️ Renommer la recette</button></div>
-        <div class="btns"><button type="button" class="btn danger block" data-act="rRemoveChoose" data-v="${esc(k)}">Retirer ce repas</button></div>
+        <p class="mf-groupe">La recette</p>
+        <div class="mf-liste">
+          <button type="button" data-act="rRecipe" data-v="${esc(k)}"><i>📖</i>Voir la recette</button>
+          ${rCanCorrect() ? `<button type="button" data-act="rCorrect" data-v="${esc(k)}" data-tab="ing"><i>✏️</i>Modifier la recette</button>` : `<details class="mf-sous"><summary><i>✏️</i>Modifier la recette</summary>
+            <button type="button" data-act="rQuantities" data-v="${esc(k)}"><i></i>Les quantités</button>
+            <button type="button" data-act="rEditIngredients" data-v="${esc(k)}"><i></i>La liste des ingrédients</button>
+            <button type="button" data-act="rVariant" data-v="${esc(k)}"><i></i>En faire une copie à mon goût</button>
+          </details>`}
+          <button type="button" data-act="rRename" data-v="${esc(k)}"><i>🔤</i>Renommer</button>
+        </div>
+        <p class="mf-groupe">Ce repas</p>
+        <div class="mf-liste">
+          <button type="button" data-act="rChoose" data-v="${esc(k)}" data-r="main"><i>🔁</i>Choisir un autre plat</button>
+          <button type="button" data-act="rReroll" data-v="${esc(k)}"><i>🎲</i>Proposer un autre plat</button>
+          <button type="button" class="mf-retirer" data-act="rRemoveChoose" data-v="${esc(k)}"><i>🗑️</i>Retirer ce repas</button>
+        </div>
         ${mealShopStatesHtml(k, stNow)}</details>
     </section>
     <div class="sheet-sticky mf-bar">
@@ -2346,15 +2360,7 @@ function ingBlock(k, s) {
       <p class="group-h">Ajouter à ce repas</p>
       <div class="meal-quick-row"><input class="input" name="qn" maxlength="80" placeholder="Ingrédient" autocomplete="off" aria-label="Ingrédient à ajouter"><input class="input" name="qq" maxlength="40" placeholder="Quantité" autocomplete="off" aria-label="Quantité"><button type="button" class="btn primary" data-act="rQuickIng" data-v="${esc(k)}">Ajouter</button></div>
       <p class="muted small">${onList ? "La ligne arrive tout de suite dans la liste de courses." : "La ligne rejoint ce repas. Elle partira aux courses avec lui."}</p>
-    </div>
-    <details class="meal-options meal-options-inline"><summary aria-label="Options pratiques" title="Options pratiques">⚙️ Options</summary><div class="meal-actions">
-        <button class="btn" data-act="rRecipe" data-v="${esc(k)}">📖 Voir la recette</button>
-        ${rCanCorrect() ? `<button class="btn" data-act="rCorrect" data-v="${esc(k)}" data-tab="ing">✏️ Modifier la recette</button>` : `<button class="btn" data-act="rQuantities" data-v="${esc(k)}">✏️ Modifier les quantités</button>
-        <button class="btn" data-act="rVariant" data-v="${esc(k)}">Créer une variante</button>`}
-        <button class="btn" data-act="rEditIngredients" data-v="${esc(k)}">Modifier les ingrédients</button>
-        <button class="btn" data-act="rChoose" data-v="${esc(k)}" data-r="main">Choisir une autre recette</button>
-        <button class="btn" data-act="rReroll" data-v="${esc(k)}">Autre idée</button>
-      </div></details>`;
+    </div>`;
 }
 // Fiche cuisine Maisonnée : les données restent celles du Carnet embarqué.
 let rRecipeTab = "ing";

@@ -3755,7 +3755,19 @@ dialog.sheet .sheet-sticky.mf-bar{display:grid;grid-template-columns:1fr 1fr 1.4
 .mf-card h3{margin:0 0 8px;font-size:17px}
 dialog.sheet .sheet-sticky.mf-bar.deux{grid-template-columns:1fr 1.4fr}
 dialog.sheet .sheet-sticky.mf-bar.une{grid-template-columns:1fr}
-/* Options : même ligne repliable que les deux suivantes (sans les 180px hérités de l'ancienne rangée) */
-.mf>.meal-options-inline{flex:none;border:1px solid var(--line);border-radius:14px;padding:12px}
-.mf>.meal-options-inline>summary{display:list-item;list-style:revert;height:auto;min-height:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;color:inherit;text-align:left;font-size:inherit}
-.mf>.meal-options-inline>summary::-webkit-details-marker{display:revert}
+/* Menu unique « Autres actions » : une liste par groupe */
+.mf-groupe{margin:12px 2px 6px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;opacity:.7}
+.mf-liste{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.mf-liste button{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;margin:0;padding:10px 14px;border:0;border-radius:0;background:none;box-shadow:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.mf-liste button+button{border-top:1px solid var(--line)}
+.mf-liste button i{width:24px;flex:none;font-style:normal;text-align:center}
+.mf-liste .mf-retirer{color:#ff8a8a}
+.mf-plus .meal-status-more{margin-top:12px}
+.mf-sous{border-top:1px solid var(--line)}
+.mf-sous summary{display:flex;align-items:center;gap:12px;min-height:48px;padding:10px 14px;cursor:pointer;list-style:none;font-weight:400;margin:0 !important}
+.mf-sous summary::-webkit-details-marker{display:none}
+.mf-sous summary::after{content:"›";margin-left:auto;font-size:20px;opacity:.7}
+.mf-sous[open] summary::after{content:"⌄"}
+.mf-sous summary i{width:24px;flex:none;font-style:normal;text-align:center}
+.mf-sous button{border-top:1px solid var(--line);background:rgba(255,255,255,.05)}
+.mf-liste .mf-sous+button{border-top:1px solid var(--line)}
