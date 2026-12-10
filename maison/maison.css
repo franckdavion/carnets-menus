@@ -3755,3 +3755,7 @@ dialog.sheet .sheet-sticky.mf-bar{display:grid;grid-template-columns:1fr 1fr 1.4
 .mf-card h3{margin:0 0 8px;font-size:17px}
 dialog.sheet .sheet-sticky.mf-bar.deux{grid-template-columns:1fr 1.4fr}
 dialog.sheet .sheet-sticky.mf-bar.une{grid-template-columns:1fr}
+/* Options : même ligne repliable que les deux suivantes (sans les 180px hérités de l'ancienne rangée) */
+.mf>.meal-options-inline{flex:none;border:1px solid var(--line);border-radius:14px;padding:12px}
+.mf>.meal-options-inline>summary{display:list-item;list-style:revert;height:auto;min-height:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;color:inherit;text-align:left;font-size:inherit}
+.mf>.meal-options-inline>summary::-webkit-details-marker{display:revert}
