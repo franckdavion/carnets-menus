@@ -2225,12 +2225,12 @@ function mealSlotSheet(k) {
         <button type="button" class="mf-fav" data-act="rFav" data-v="${esc(k)}" aria-pressed="${favorite}" aria-label="Favori">${favorite ? "★" : "☆"}</button>
       </div>
       <strong class="mf-nom">${esc(x.name)}${rAfTag(s && s.id)}</strong>
-      ${stNow === "En courses" || bought ? `<div class="mf-card">${mealShopSendHtml(k, stNow)}${stNow === "Courses faites" ? `<p class="meal-bought">Acheté : ses ingrédients sont comptés comme achetés. Un ingrédient partagé reste pour l'autre repas.</p>` : ""}</div>` : ""}
-      ${stNow !== "En courses" && MEAL_HINT[stNow] ? `<p class="muted small meal-status-hint">${MEAL_HINT[stNow]}</p>` : ""}
+      ${stNow === "En courses" && mzShopSendStatus(k).phase !== "sent" ? `<div class="mf-card">${mealShopSendHtml(k, stNow)}</div>` : ""}
       <div class="mf-card"><div class="meal-ingredient-controls"><div class="meal-persons"><span>👥 Personnes</span><div class="meal-stepper"><button class="icon-btn" data-act="rServ" data-v="${esc(k)}" data-d="-1" aria-label="Une personne de moins">−</button><strong>${s.n || 4}</strong><button class="icon-btn" data-act="rServ" data-v="${esc(k)}" data-d="1" aria-label="Une personne de plus">+</button></div></div>
           <label class="meal-persons meal-portions"><span>🍽️ Portions</span><select class="input meal-portion-select" data-meal-portion="${esc(k)}" aria-label="Choisir les portions"><option value="1" ${mealPortionFactor(s)===1?'selected':''}>Normale ×1</option><option value="1.5" ${mealPortionFactor(s)===1.5?'selected':''}>Généreuse ×1,5</option><option value="custom" ${![1,1.5].includes(mealPortionFactor(s))?'selected':''}>${![1,1.5].includes(mealPortionFactor(s))?'Personnalisée '+String(mealPortionFactor(s)).replace('.',',')+'×':'Personnalisée…'}</option></select></label></div>
 </div>
       ${ingBlock(k, s)}
+      ${stNow === "En courses" && mzShopSendStatus(k).phase === "sent" ? `<div class="btns"><button type="button" class="btn block meal-bought-btn" data-act="rBought" data-v="${esc(k)}">Déjà acheté pour ce repas</button></div>` : ""}
       <details class="mf-plus"${x.ent || x.des ? " open" : ""}><summary>🍴 Entrée et dessert</summary><div class="meal-compose-grid">
         <div class="meal-compose-item meal-compose-main"><b>🍽️ Plat principal</b><span>${esc(x.name)}</span></div>
         <div class="meal-compose-item meal-compose-side"><b>🥗 Entrée</b>${x.ent ? `<span>${esc(x.ent)}</span><button class="linkbtn small" data-act="rSide" data-v="${esc(k)}" data-r="entree">Retirer</button>` : `<button class="btn" data-act="rChoose" data-v="${esc(k)}" data-r="entree">+ Ajouter une entrée</button>`}</div>
