@@ -1803,7 +1803,9 @@ function weekSlotsFromMeals(wk) {
 }
 
 VIEWS.repas = function () {
-  if (!repasDemoMode() && !mzCloudActive()) return `<div class="empty"><strong>Disponible avec un vrai foyer.</strong>La semaine de repas utilise le Carnet de menus du foyer.</div>`;
+  if (!repasDemoMode() && !mzCloudActive()) return mzMode() === "demo"
+    ? `<div class="empty"><strong>Disponible avec un vrai foyer.</strong>La semaine de repas utilise le Carnet de menus du foyer.</div>`
+    : `<div class="empty"><strong>Connexion à votre foyer…</strong>La semaine de repas s'affiche dès que la connexion est rétablie.<div class="btns"><button type="button" class="btn" onclick="location.reload()">Réessayer</button></div></div>`;
   carnetBoot();
   if (typeof refreshCarnetPlan === "function" && Date.now() - (CK.planAt || 0) > 4000) {
     CK.planAt = Date.now();
