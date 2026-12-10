@@ -2214,31 +2214,38 @@ function mealSlotSheet(k) {
     const priv = S.carnetPlan && S.carnetPlan.priv && S.carnetPlan.priv[s.id];
     if (!favorite && priv && priv.fav) favorite = true;
   }
+  const bought = stNow === "Courses faites" || stNow === "Terminé";
+  const shopBtn = bought ? `<button type="button" class="btn" disabled><span>✓</span>Achetés</button>`
+    : stNow === "En courses" ? `<button type="button" class="btn" data-act="rGoCourses"><span>🛒</span>Voir les courses</button>`
+    : `<button type="button" class="btn meal-send-shop" data-act="rSendShop" data-v="${esc(k)}"><span>🛒</span>Courses</button>`;
   openMealSheet(title, `
-    <section class="meal-compact meal-redesign">
-      <div class="meal-top-card">
-        <div class="meal-hero">
-          ${photo ? `<button type="button" class="meal-photo-hit" data-act="rPhotoEdit" data-v="${esc(k)}" aria-label="Changer la photo" title="Changer la photo"><img class="meal-photo" src="${esc(photo)}" alt="" loading="lazy"></button>` : `<button type="button" class="meal-photo meal-no-photo meal-photo-hit" data-act="rPhotoEdit" data-v="${esc(k)}" aria-label="Ajouter une photo">🍽️</button>`}
-          <div class="meal-hero-text"><strong class="meal-name">${esc(x.name)}${rAfTag(s && s.id)}</strong><button class="btn meal-rename-compact" data-act="rRename" data-v="${esc(k)}" aria-label="Renommer la recette" title="Renommer">✏️<span> Renommer</span></button>
-            <div class="meal-hero-actions"><button type="button" class="btn meal-favorite" data-act="rFav" data-v="${esc(k)}" aria-pressed="${favorite}">${favorite ? "★ Favori" : "☆ Favori"}</button><button class="btn meal-cook-launch" data-act="rCook" data-v="${esc(k)}">👨‍🍳 Cuisiner pas à pas</button></div>
-          </div>
-        </div>
-        ${mealShopStatesHtml(k, stNow)}
-        ${stNow==="Courses faites" ? `<p class="meal-bought">Acheté : ses ingrédients sont comptés comme achetés. Un ingrédient partagé reste pour l'autre repas.</p>` : ""}
-        ${stNow!=="En courses" ? `<p class="muted small meal-status-hint">${MEAL_HINT[stNow] || ""}</p>` : ""}
+    <section class="meal-compact mf">
+      <div class="mf-hero${photo ? "" : " mf-vide"}">
+        ${photo ? `<button type="button" class="mf-photo" data-act="rPhotoEdit" data-v="${esc(k)}" aria-label="Changer la photo"><img src="${esc(photo)}" alt=""></button>` : `<button type="button" class="mf-photo" data-act="rPhotoEdit" data-v="${esc(k)}"><span>🍽️</span>📷 Ajouter une photo</button>`}
+        <button type="button" class="mf-fav" data-act="rFav" data-v="${esc(k)}" aria-pressed="${favorite}" aria-label="Favori">${favorite ? "★" : "☆"}</button>
       </div>
-      <div class="meal-section-card meal-ingredients-card"><h3>🛒 Ingrédients et courses</h3>${mealShopSendHtml(k, stNow)}<div class="meal-ingredient-controls"><div class="meal-persons"><span>👥 Personnes</span><div class="meal-stepper"><button class="icon-btn" data-act="rServ" data-v="${esc(k)}" data-d="-1" aria-label="Une personne de moins">−</button><strong>${s.n || 4}</strong><button class="icon-btn" data-act="rServ" data-v="${esc(k)}" data-d="1" aria-label="Une personne de plus">+</button></div></div>
+      <strong class="mf-nom">${esc(x.name)}${rAfTag(s && s.id)}</strong>
+      ${stNow === "En courses" || bought ? `<div class="mf-card">${mealShopSendHtml(k, stNow)}${stNow === "Courses faites" ? `<p class="meal-bought">Acheté : ses ingrédients sont comptés comme achetés. Un ingrédient partagé reste pour l'autre repas.</p>` : ""}</div>` : ""}
+      ${stNow !== "En courses" && MEAL_HINT[stNow] ? `<p class="muted small meal-status-hint">${MEAL_HINT[stNow]}</p>` : ""}
+      <div class="mf-card"><div class="meal-ingredient-controls"><div class="meal-persons"><span>👥 Personnes</span><div class="meal-stepper"><button class="icon-btn" data-act="rServ" data-v="${esc(k)}" data-d="-1" aria-label="Une personne de moins">−</button><strong>${s.n || 4}</strong><button class="icon-btn" data-act="rServ" data-v="${esc(k)}" data-d="1" aria-label="Une personne de plus">+</button></div></div>
           <label class="meal-persons meal-portions"><span>🍽️ Portions</span><select class="input meal-portion-select" data-meal-portion="${esc(k)}" aria-label="Choisir les portions"><option value="1" ${mealPortionFactor(s)===1?'selected':''}>Normale ×1</option><option value="1.5" ${mealPortionFactor(s)===1.5?'selected':''}>Généreuse ×1,5</option><option value="custom" ${![1,1.5].includes(mealPortionFactor(s))?'selected':''}>${![1,1.5].includes(mealPortionFactor(s))?'Personnalisée '+String(mealPortionFactor(s)).replace('.',',')+'×':'Personnalisée…'}</option></select></label></div>
-        ${ingBlock(k, s)}
-      </div>
-      <div class="meal-section-card"><h3>🍴 Composer mon repas</h3><div class="meal-compose-grid">
+</div>
+      ${ingBlock(k, s)}
+      <details class="mf-plus"${x.ent || x.des ? " open" : ""}><summary>🍴 Entrée et dessert</summary><div class="meal-compose-grid">
         <div class="meal-compose-item meal-compose-main"><b>🍽️ Plat principal</b><span>${esc(x.name)}</span></div>
         <div class="meal-compose-item meal-compose-side"><b>🥗 Entrée</b>${x.ent ? `<span>${esc(x.ent)}</span><button class="linkbtn small" data-act="rSide" data-v="${esc(k)}" data-r="entree">Retirer</button>` : `<button class="btn" data-act="rChoose" data-v="${esc(k)}" data-r="entree">+ Ajouter une entrée</button>`}</div>
         <div class="meal-compose-item meal-compose-side"><b>🍰 Dessert</b>${x.des ? `<span>${esc(x.des)}</span><button class="linkbtn small" data-act="rSide" data-v="${esc(k)}" data-r="dessert">Retirer</button>` : `<button class="btn" data-act="rChoose" data-v="${esc(k)}" data-r="dessert">+ Ajouter un dessert</button>`}</div>
-      </div></div>
+      </div></details>
+      <details class="mf-plus"><summary>⋯ Autres actions</summary>
+        <div class="btns"><button type="button" class="btn block" data-act="rRename" data-v="${esc(k)}">✏️ Renommer la recette</button></div>
+        <div class="btns"><button type="button" class="btn danger block" data-act="rRemoveChoose" data-v="${esc(k)}">Retirer ce repas</button></div>
+        ${mealShopStatesHtml(k, stNow)}</details>
     </section>
-    <div class="btns"><button class="btn block" data-act="rMove" data-v="${esc(k)}">📅 Déplacer ce repas</button><button class="btn danger block" data-act="rRemoveChoose" data-v="${esc(k)}">Retirer ce repas</button></div>
-    <div class="sheet-sticky btns"><button class="btn block" data-act="closeSheet">Fermer</button></div>`);
+    <div class="sheet-sticky mf-bar">
+      <button type="button" class="btn" data-act="rMove" data-v="${esc(k)}"><span>📅</span>Déplacer</button>
+      ${shopBtn}
+      <button type="button" class="btn primary" data-act="rCook" data-v="${esc(k)}"><span>👨‍🍳</span>Cuisiner</button>
+    </div>`);
   if (same && dlg) { dlg.scrollTop = st; if (inn) inn.scrollTop = si; }
 }
 // Fenêtre de retrait persistante : revenir à la fiche seulement avec « Fermer ».

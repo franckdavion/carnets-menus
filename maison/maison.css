@@ -3729,3 +3729,23 @@ html body dialog[open].maison-keyboard:not(.sheet){
   top:calc(var(--maison-vvt,0px) + 8px)!important;
   max-height:calc(var(--maison-vvh,100dvh) - 16px)!important;overflow:auto!important;
 }
+
+/* Fiche repas : grande photo et barre d'actions en bas */
+.mf{display:flex;flex-direction:column;gap:12px}
+.mf-hero{position:relative}
+.mf-photo{display:block;width:100%;padding:0;border:0;border-radius:18px;overflow:hidden;background:var(--soft);color:var(--ink);font:inherit;cursor:pointer}
+.mf-photo img{display:block;width:100%;aspect-ratio:4/3;max-height:44vh;object-fit:cover}
+.mf-vide .mf-photo{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:130px;border:1px dashed var(--line)}
+.mf-vide .mf-photo span{font-size:34px}
+.mf-fav{position:absolute;top:10px;right:10px;width:44px;height:44px;border-radius:22px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:21px;cursor:pointer}
+.mf-fav[aria-pressed="true"]{color:#ffc224}
+.mf-nom{font-size:23px;line-height:1.2}
+.mf-card{border:1px solid var(--line);border-radius:16px;padding:12px;background:var(--surface)}
+.mf-plus{border:1px solid var(--line);border-radius:14px;padding:12px}
+.mf-plus summary{cursor:pointer;font-weight:700}
+.mf-plus[open] summary{margin-bottom:10px}
+.mf-plus .btns{margin-top:8px}
+dialog.sheet .sheet-sticky.mf-bar{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:8px;margin:14px -18px 0;padding:10px 12px max(14px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.mf-bar .btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:0;min-height:58px;padding:6px 4px;font-size:13px;line-height:1.2;white-space:normal}
+.mf-bar .btn span{font-size:20px}
+.mf-bar .btn{border-radius:18px !important;margin:0 !important;align-self:stretch;width:100%}

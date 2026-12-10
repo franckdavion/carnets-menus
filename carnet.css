@@ -778,3 +778,26 @@ html,body{overflow-x:hidden;}
   #v-rec #recList.rec-gallery .card-h .rp-th{width:100%;height:auto}
   #v-rec #recList.rec-gallery .card-h .open:not(.has-ph)::before{width:100%;height:auto}
 }
+
+/* Fiche recette : grande photo, actions flottantes, barre en bas */
+#recSheet .sheet-in{padding-bottom:0}
+.rs-float{position:sticky;top:-10px;height:0;z-index:8;display:flex;align-items:flex-start;gap:8px;margin-bottom:-14px}
+.rs-gap{flex:1}
+.rs-round{flex:none;min-width:44px;height:44px;border-radius:22px;border:0;background:rgba(0,0,0,.6);color:#fff;font:inherit;font-size:20px;display:flex;align-items:center;justify-content:center;cursor:pointer;list-style:none}
+.rs-round::-webkit-details-marker{display:none}
+.rs-round.rs-back{font-size:14px;font-weight:700;padding:0 14px}
+.rs-round[aria-pressed="true"]{color:#ffc224}
+.rs-more{position:relative}
+.rs-menu{position:absolute;right:0;top:50px;width:240px;display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 34px rgba(0,0,0,.4)}
+.rs-menu .btn{text-align:left}
+.rs-hero{position:relative;margin:-20px calc(-1 * max(16px,env(safe-area-inset-right,0px))) 0 calc(-1 * max(16px,env(safe-area-inset-left,0px)))}
+.rs-hero img{display:block;width:100%;aspect-ratio:4/3;max-height:46vh;object-fit:cover;background:var(--soft)}
+.rs-credit{position:absolute;right:8px;bottom:6px;font-size:11px;color:#fff;background:rgba(0,0,0,.55);border-radius:8px;padding:2px 8px}
+.rs-credit a{color:#fff}
+.rs-nophoto{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:120px;margin-top:44px;border:1px dashed var(--line);border-radius:16px;font-size:34px}
+.rs-nophoto .btn{font-size:14px}
+.rs-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.rs-chip{border:1px solid var(--line);border-radius:20px;padding:5px 11px;font-size:13px}
+.rs-bar{position:sticky;bottom:0;z-index:7;display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:8px;margin-top:auto;margin-left:calc(-1 * max(16px,env(safe-area-inset-left,0px)));margin-right:calc(-1 * max(16px,env(safe-area-inset-right,0px)));padding:10px 12px calc(10px + env(safe-area-inset-bottom,0px));background:var(--surface);border-top:1px solid var(--line)}
+.rs-bar .btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:58px;padding:6px 4px;font-size:13px;line-height:1.2}
+.rs-bar .btn span{font-size:20px}

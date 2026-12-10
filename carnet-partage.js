@@ -484,6 +484,7 @@ document.addEventListener("click",e=>{
   else if(a==="ideaFavMore"){favShown+=20;render();}
   else if(a==="reroll"){ideaSeen=[...ideaSeen,...ideaIds].slice(-30);ideaIds=[];render();}
   else if(a==="open"){confirmDel=null;seenNews(id);openRecSheet(id);} // one recipe sheet everywhere
+  else if(a==="rsShop"){const k=rsShopSlot(id);$("#recSheet").hidden=true;if(k)lockPreview([{w:curWeek,k}]);else{toast("Choisissez d'abord le repas : les courses suivent le menu");openAdd(id);}}
   else if(a==="cook"){const r=recipes[id];const sl=slotsOf(id);$("#recSheet").hidden=true;startCook(id,viewServ[id]||(sl.length?W()[sl[0]].n:menu.people));}
   else if(a==="cookNext"){if(!cook)return;if(cook.i<cook.steps.length-1)cook.i++;else cook.done=true;renderCook();$("#cookIn").scrollTop=0;}
   else if(a==="cookPrev"){if(cook&&cook.i>0){cook.i--;renderCook();}}
@@ -1269,7 +1270,7 @@ function applyRecLayout(){
 }
 /* recipe shown over the current screen: closing it returns exactly where you were */
 let recSheetId=null,recMealCtx=null;
-function openRecSheet(id,mealKey=null){ recMealCtx=mealKey; natAsk=null; if(!recipes[id])return; if(recSheetId!==id)recTab="ing"; lastRecHtml=""; if(shNews[id]){seenNews(id);setTimeout(render,0);} recSheetId=id; renderRecSheet(); $("#recSheet").hidden=false; $("#recSheetIn").scrollTop=0; }
+function openRecSheet(id,mealKey=null){ recMealCtx=mealKey; natAsk=null; if(!recipes[id])return; if(recSheetId!==id){recTab="ing";$("#recSheetIn").innerHTML="";} lastRecHtml=""; if(shNews[id]){seenNews(id);setTimeout(render,0);} recSheetId=id; renderRecSheet(); $("#recSheet").hidden=false; $("#recSheetIn").scrollTop=0; }
 let recTab="ing";
 /* ---------- detailed steps for beginners: etapes-detaillees.json on the site (id → prep + steps + hash of the short steps they were written from) ---------- */
 let DETAIL=LS.get("cm_detail",{recipes:{}}),DETAIL_NAME={};
@@ -1441,6 +1442,17 @@ function mealsToRate(){const out=[],now=new Date(),h=now.getHours();
 const RATE_TAGS=["À refaire","Trop long","Trop salé","Pas assez relevé","Les enfants ont aimé","Léger et bon"];
 function ratingOf(r){const l=(r&&r.ratings)||[];if(!l.length)return null;return{avg:l.reduce((a,x)=>a+x.stars,0)/l.length,n:l.length,last:l[l.length-1]};}
 const starTxt=v=>"★".repeat(Math.round(v))+"☆".repeat(5-Math.round(v));
+function rsHero(id){const r=recipes[id],src=rPhotoSrc(id);
+  const from=r.shared?(LS.get("cm_sh_photos",{})[id]||{}).by:"";
+  const site=src===r.image&&!/supabase\.co\/storage|github\.io/.test(src)&&r.source;
+  let host="voir";try{host=new URL(r.source).hostname.replace(/^www\./,"");}catch(e){}
+  return`<div class="rs-hero"><img src="${esc(src)}" alt="Photo de ${esc(r.name)}"${src===r.image?` data-site="${esc(id)}"`:""}>${from?`<span class="rs-credit">Photo de ${esc(from)}</span>`:site?`<span class="rs-credit">Photo · <a href="${esc(r.source)}" target="_blank" rel="noopener">${esc(host)}</a></span>`:""}</div>`;}
+// les courses se font par repas : sans repas prévu, on choisit d'abord le créneau
+function rsShopSlot(id){return slotsOf(id).find(k=>!isPast(k)&&!W()[k].lock)||null;}
+function rsShopBtn(id,here){
+  if(here&&!isPast(here)){const on=!!W()[here].lock;return`<button type="button" class="btn" data-act="cmToggleCourses" data-k="${esc(here)}"><span>${on?"↩":"🛒"}</span>${on?"Retirer des courses":"Courses"}</button>`;}
+  const done=!rsShopSlot(id)&&slotsOf(id).some(k=>!isPast(k)&&W()[k].lock);
+  return`<button type="button" class="btn" data-act="rsShop" data-id="${esc(id)}" ${done?"disabled":""}><span>${done?"✓":"🛒"}</span>${done?"En courses":"Courses"}</button>`;}
 function renderRecSheet(){
   const id=recSheetId, r=rx(id); if(!r){$("#recSheet").hidden=true;return;}
   const sl=slotsOf(id), p=viewServ[id]||(sl.length?W()[sl[0]].n:menu.people), f=p/(r.serves||4), activeSlot=recMealCtx&&W()[recMealCtx]&&W()[recMealCtx].id===id?W()[recMealCtx]:null;
@@ -1459,8 +1471,7 @@ function renderRecSheet(){
       ${platsLine(r,p,id)}<span class="muted" style="font-size:12px">recette prévue pour ${r.serves||4}${dishOf(r)?` (1 ${dishOf(r).one})`:""}</span></div>
     ${activeSlot?`<div style="margin:9px 0 13px;padding:12px;border:1px solid #4b98ff;border-radius:12px;background:#102d4c"><b>🍽️ Adapter les portions</b><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:9px">${[[1,"Normale ×1"],[1.5,"Généreuse ×1,5"],[2,"Double ×2"]].map(([v,t])=>`<button type="button" class="btn" data-act="mealPortion" data-k="${esc(recMealCtx)}" data-v="${v}" style="border-color:${mealPortionFactor(activeSlot)===v?'#45dd9c':'#4b98ff'}">${t}</button>`).join("")}<button type="button" class="btn" data-act="mealPortionCustom" data-k="${esc(recMealCtx)}">Personnalisée (${String(mealPortionFactor(activeSlot)).replace('.',',')}×)</button></div><small>Choix enregistré pour ce repas, identique dans Maisonnée et les courses.</small>${!isPast(recMealCtx)?`<div style="margin-top:10px"><button type="button" class="btn" data-act="openMove" data-k="${esc(recMealCtx)}">📅 Déplacer ce repas</button></div>`:""}</div>`:""}
     ${ings?`<ul class="ings">${ings}</ul>`:`<p class="muted">Pas d'ingrédients notés.</p>`}
-    <div class="recipe-tools"><button type="button" class="btn" data-act="editRec" data-id="${esc(id)}">✏️ Ajouter, supprimer ou remplacer des ingrédients</button></div>
-    ${recMealCtx&&W()[recMealCtx]&&W()[recMealCtx].id===id?`<div class="cm-reversible"><button type="button" class="btn ${W()[recMealCtx].lock?"cm-remove":"primary"}" data-act="cmToggleCourses" data-k="${esc(recMealCtx)}">${W()[recMealCtx].lock?"↩ Retirer des courses":"🛒 Ajouter aux courses"} · ${p} pers.</button><div class="muted" style="font-size:12px;margin-top:7px">${W()[recMealCtx].lock?"✓ Ce repas est dans les courses. Les besoins sont recalculés à chaque changement de personnes.":"Ce repas n'est pas dans les courses."}</div></div>`:""}`;
+    <div class="recipe-tools"><button type="button" class="btn" data-act="editRec" data-id="${esc(id)}">✏️ Ajouter, supprimer ou remplacer des ingrédients</button></div>`;
   else if(recTab==="steps"){const sx=stepsFor(id);body=stepsToggle(id,sx)+modeChips(id,sx)+prepHtml(sx.prep)+batchNote(sx,p)+(sx.steps.length?`<ol class="steps">${sx.steps.map(x=>`<li>${esc(x)}${techHtml(techsIn(x))}</li>`).join("")}</ol>`:`<p class="muted">Pas d'étapes notées.${r.source?" Voyez la recette d'origine.":""}</p>`);}
   else body=(()=>{const ws=(menu.wines||[]).filter(w=>w.rec===id);return ws.length?`<div class="note">🍾 Dans votre cave pour ce plat : ${ws.map(w=>`<button type="button" class="link" data-act="wineOpen" data-id="${w.id}">${esc(wineLabel(w))}${w.stock?` (${w.stock})`:" (plus en stock)"}</button>`).join(", ")}</div>`:"";})()+(r.shared?"":`<div class="row" style="justify-content:flex-end">${confirmDel===id?`<span>Supprimer cette recette${slotsOf(id).length?" (elle sera retirée du menu et des courses)":""} ?</span><button type="button" class="btn danger" data-act="delYes" data-id="${esc(id)}">Supprimer</button><button type="button" class="btn ghost" data-act="delNo">Annuler</button>`:`<button type="button" class="btn ghost" data-act="del" data-id="${esc(id)}">🗑️ Supprimer la recette</button>`}</div>`)+`<div class="drink">${(()=>{const d=drinkFor(r);return`🍷 Vin : ${esc(d[0])} ${vivinoLink(pairingQuery(d[0]),"Vivino")}<br>🥤 Sans alcool : ${esc(d[1])}`;})()}</div>
     <div class="nut">${esc(fmtNut(nut))} par personne</div><div>${dissocBadge(recipeDissoc(r))}</div>
@@ -1468,20 +1479,24 @@ function renderRecSheet(){
     ${rt?`<div class="field"><span class="label">Vos notes</span>${(r.ratings||[]).slice(-5).reverse().map(x=>`<span style="font-size:13px">${starTxt(x.stars)} · ${new Date(x.at).toLocaleDateString("fr-FR",{day:"numeric",month:"short"})}${x.tags&&x.tags.length?" · "+esc(x.tags.join(", ")):""}</span>`).join("")}</div>`:""}
     <div class="row">${photoBtn(r)}${r.source?`<a class="btn" href="${esc(r.source)}" target="_blank" rel="noopener">Recette d'origine ↗</a>`:""}<button type="button" class="btn" data-act="rateOpen" data-id="${esc(id)}">★ Noter</button></div>
     ${r.shared?"":`<div class="row">${confirmDel===id?`<span>Supprimer cette recette ?</span><button class="btn danger" data-act="delYes" data-id="${esc(id)}">Supprimer</button><button class="btn ghost" data-act="delNo">Annuler</button>`:`<button class="x" data-act="del" data-id="${esc(id)}">Supprimer la recette</button>`}</div>`}`;
-  const html=`<div class="row rs-head"><span></span><button type="button" class="btn${fromMz?" primary":""}" data-act="closeRec">${fromMz?"← Retour à Maisonnée":"Fermer"}</button></div>
-    ${ph?recPhotoBlock(id,true):`<div class="row">${recPhotoBlock(id)}</div>`}
-    <div><h2>${r.fav?`<span title="Favorite" style="color:#e6a900">★ </span>`:""}${esc(r.name)}</h2><div class="muted" style="font-size:13px;margin-top:4px"><span class="tag">${esc(catsOf(r).join(" · "))}</span>${r.time?r.time+" min · ":""}${KIND_LABEL[kindOf(r)]}${isLight(r)?" · léger":""}${showOn("nut")?" · "+esc(fmtNut(nut,true)):""}${rt?` · <b class="rs-stars">${starTxt(rt.avg)}</b> (${rt.n})`:""}</div></div>
+  const here=recMealCtx&&W()[recMealCtx]&&W()[recMealCtx].id===id?recMealCtx:null;
+  const bar=`<div class="rs-bar">
+      <button type="button" class="btn" data-act="toggle" data-id="${esc(id)}"><span>📅</span>Menu</button>
+      ${rsShopBtn(id,here)}
+      <button type="button" class="btn primary" data-act="cook" data-id="${esc(id)}"><span>👨‍🍳</span>Cuisiner</button></div>`;
+  const photoActs=r.shared||!cmPhotoEditable(id)?"":`<label class="btn rp-pick">📷 ${ph?"Changer ma photo":"Ajouter ma photo"}<input type="file" accept="image/*" class="rphoto-in" data-id="${esc(id)}" hidden></label><button type="button" class="btn" data-act="photoPick" data-id="${esc(id)}">🔎 ${ph?"Autre photo":"Chercher une photo"}</button>${ph?`<button type="button" class="btn" data-act="cropEdit" data-id="${esc(id)}">✂️ Recadrer</button><button type="button" class="btn" data-act="rphotoRm" data-id="${esc(id)}">Retirer la photo</button>`:""}`;
+  const chips=[r.time?"⏱ "+r.time+" min":"",showOn("nut")?fmtNut(nut,true):"",isLight(r)?"Léger":"",KIND_LABEL[kindOf(r)],catsOf(r).join(" · ")].filter(Boolean).map(x=>`<span class="rs-chip">${esc(x)}</span>`).join("");
+  const html=`<div class="rs-float"><button type="button" class="rs-round${fromMz?" rs-back":""}" data-act="closeRec" aria-label="${fromMz?"Retour à Maisonnée":"Fermer"}">${fromMz?"← Maisonnée":"✕"}</button><span class="rs-gap"></span>
+      <button type="button" class="rs-round" data-act="fav" data-id="${esc(id)}" aria-pressed="${!!r.fav}" aria-label="Favori">${r.fav?"★":"☆"}</button>
+      <details class="rs-more"><summary class="rs-round" aria-label="Autres actions">⋯</summary><div class="rs-menu">
+        <button type="button" class="btn" data-act="editRec" data-id="${esc(id)}">✏️ ${r.shared?"Personnaliser":"Modifier"}</button>${cmCorrects(id)?"":`<button type="button" class="btn" data-act="variantRec" data-id="${esc(id)}">📋 Créer une variante</button>`}${photoActs}</div></details></div>
+    ${ph?rsHero(id):`<div class="rs-nophoto"><span>🍽️</span>${r.shared||!cmPhotoEditable(id)?"":`<label class="btn rp-pick">📷 Ajouter ma photo<input type="file" accept="image/*" class="rphoto-in" data-id="${esc(id)}" hidden></label>`}</div>`}
+    <div><h2>${esc(r.name)}</h2><div class="rs-chips">${chips}${rt?`<span class="rs-chip"><b class="rs-stars">${starTxt(rt.avg)}</b> (${rt.n})</span>`:""}</div></div>
     ${r.corr?`<div class="muted" style="font-size:13px">✎ <b>Corrigée par le foyer</b> · ${cmCorrects(id)?"la recette d'origine est conservée.":"« Modifier » agit encore sur la recette d'origine."}</div>`:""}${shBox}
-    ${recMealCtx&&W()[recMealCtx]&&W()[recMealCtx].id===id?`<div class="cm-meal-actions">${cmStatusChips(recMealCtx,W()[recMealCtx])}<div class="cm-meal-note">${W()[recMealCtx].lock?"🛒 Ce repas est inclus dans les courses.":"Ce repas n’est pas envoyé aux courses."}</div><div class="cm-meal-buttons"><button type="button" class="btn danger" data-act="cmRemoveMenu" data-k="${esc(recMealCtx)}">🗑️ Retirer du menu</button></div></div>`:""}
-    <div class="rs-acts">
-      <button type="button" data-act="fav" data-id="${esc(id)}" aria-pressed="${!!r.fav}"><span>${r.fav?"★":"☆"}</span>Favori</button>
-      <button type="button" data-act="toggle" data-id="${esc(id)}"><span>📅</span>+ Menu</button>
-      
-      <button type="button" data-act="editRec" data-id="${esc(id)}"><span>✏️</span>${r.shared?"Personnaliser":"Modifier"}</button>${cmCorrects(id)?"":`<button type="button" data-act="variantRec" data-id="${esc(id)}"><span>📋</span>Créer une variante</button>`}</div>
+    ${here?`<div class="cm-meal-actions">${cmStatusChips(here,W()[here])}<div class="cm-meal-note">${W()[here].lock?"🛒 Ce repas est inclus dans les courses.":"Ce repas n’est pas envoyé aux courses."}</div><div class="cm-meal-buttons"><button type="button" class="btn danger" data-act="cmRemoveMenu" data-k="${esc(here)}">🗑️ Retirer du menu</button></div></div>`:""}
     ${r.cloudBy?`<div class="muted" style="font-size:13px">👤 Ajoutée par <b>${esc(r.cloudBy)}</b></div>`:""}${proposeHtml(id)}${pageHtml(id)}
-    <button type="button" class="btn primary rs-cook" data-act="cook" data-id="${esc(id)}">👨‍🍳 Cuisiner pas à pas</button>
     <div class="chips rs-tabs">${tab("ing","Ingrédients")}${tab("steps","Étapes"+(steps.length?" ("+steps.length+")":""))}${tab("info","Vin & infos")}</div>
-    <div class="rs-body">${body}</div>`;
+    <div class="rs-body">${body}</div>${bar}`;
   // only redraw when something changed (photos arriving in the background must not reset what you are reading)
   const box=$("#recSheetIn");if(html===lastRecHtml&&box.childElementCount)return;const oldScroll=box.scrollTop;lastRecHtml=html;
   const opened=[...box.querySelectorAll("details[open] summary")].map(s=>s.textContent);
