@@ -2000,21 +2000,22 @@ function homeRecipeSheet(R) {
   const steps = R.steps.length
     ? `<ol style="padding-left:22px;display:flex;flex-direction:column;gap:10px;line-height:1.5">${R.steps.map(t => `<li>${esc(t)}</li>`).join("")}</ol>`
     : `<p class="muted">Aucune étape notée.</p>`;
-  openMealSheet(R.name, `
-    <section class="meal-compact meal-redesign">
-      <div class="meal-top-card">
-        <div class="meal-hero">
-          ${R.ph ? `<img class="meal-photo" src="${esc(R.ph)}" alt="Photo du plat">` : `<div class="meal-photo meal-no-photo" aria-label="Aucune photo">🍽️</div>`}
-          <div class="meal-hero-text"><strong class="meal-name">${esc(R.name)}</strong>
-            <div class="meal-hero-actions"><button type="button" class="btn meal-favorite" data-act="rHomeFav" data-v="${esc(R.id)}" aria-pressed="${!!R.fav}">${R.fav ? "★ Favori" : "☆ Favori"}</button><button class="btn meal-cook-launch" data-act="rHomeCook" data-v="${esc(R.id)}">👨‍🍳 Cuisiner pas à pas</button></div>
-          </div>
-        </div>
-        <p class="muted small meal-status-hint">${R.time ? "⏱ " + R.time + " min · " : ""}${R.serves} personnes</p>
+  const livre = (S.recipes || (typeof DEMO_RECIPES !== "undefined" ? DEMO_RECIPES : [])).find(x => x && (x.id === R.id || x.legacy_id === R.id || "c-" + x.id === R.id));
+  openMealSheet("Recette", `
+    <section class="meal-compact mf">
+      <div class="mf-hero${R.ph ? "" : " mf-vide"}">
+        <div class="mf-photo">${R.ph ? `<img src="${esc(R.ph)}" alt="Photo du plat">` : `<span>🍽️</span>`}</div>
+        <button type="button" class="mf-fav" data-act="rHomeFav" data-v="${esc(R.id)}" aria-pressed="${!!R.fav}" aria-label="Favori">${R.fav ? "★" : "☆"}</button>
       </div>
-      <div class="meal-section-card"><h3>🛒 Ingrédients</h3>${ing}</div>
-      <div class="meal-section-card"><h3>📝 Étapes</h3>${steps}</div>
+      <strong class="mf-nom">${esc(R.name)}</strong>
+      <div class="mf-puces">${R.time ? `<span>⏱ ${R.time} min</span>` : ""}<span>${R.serves} personnes</span></div>
+      <div class="mf-card"><h3>🛒 Ingrédients</h3>${ing}</div>
+      <div class="mf-card"><h3>📝 Étapes</h3>${steps}</div>
     </section>
-    <div class="sheet-sticky btns"><button class="btn block" data-act="closeSheet">Fermer</button></div>`);
+    <div class="sheet-sticky mf-bar${livre ? " deux" : " une"}">
+      ${livre ? `<button type="button" class="btn" data-act="mzAddOpen" data-v="${esc(livre.id)}"><span>📅</span>Menu</button>` : ""}
+      <button type="button" class="btn primary" data-act="rHomeCook" data-v="${esc(R.id)}"><span>👨‍🍳</span>Cuisiner</button>
+    </div>`);
 }
 function rQuickSheet(k) {
   const x = (weekSlots(rWeek) || {})[k] || {};

@@ -509,6 +509,7 @@ document.addEventListener("click",e=>{
   else if(a==="filtReset"){Object.assign(filter,{cats:[],kinds:[],quick:false,light:false,theme:""});recLimit=50;renderRecipes();}
   else if(a==="fT"){const k=b.dataset.k,v=b.dataset.v;if(k==="cats"||k==="kinds"){const l=filter[k]||[];filter[k]=l.includes(v)?l.filter(x=>x!==v):[...l,v];}else if(k==="theme")filter.theme=filter.theme===v?"":v;else filter[k]=!filter[k];recLimit=50;renderRecipes();}
   else if(a==="catAll"||a==="recAll"){Object.assign(filter,{cat:"Toutes",cats:[],kinds:[],fav:false,kind:"",quick:false,light:false,theme:""});recLimit=50;render();}
+  else if(a==="recChip"){const v=b.dataset.v;if(v==="quick")filter.quick=!filter.quick;else filter.cats=(filter.cats||[]).includes(v)?[]:[v];render();}
   else if(a==="recLayout"){recLayout=b.dataset.v==="gallery"?"gallery":"list";LS.set("cm_rec_layout",recLayout);if(typeof applyRecLayout==="function")applyRecLayout();}
   else if(a==="recActionsClose"){const d=$("#recActions");if(d)d.open=false;}
   else if(a==="more"){recLimit+=50;renderRecipes();}
@@ -1262,7 +1263,7 @@ function dayApply(add){const x=dayInfo(dayK);if(!x)return"";const all=shopDates(
   return add?"Liste de courses mise à jour":"Jour retiré des courses";}
 $("#daySheet").addEventListener("click",e=>{if(e.target.id==="daySheet")$("#daySheet").hidden=true;});
 
-let viewServ={}, recLimit=50, recLayout=LS.get("cm_rec_layout","list")==="gallery"?"gallery":"list";
+let viewServ={}, recLimit=50, recLayout=LS.get("cm_rec_layout","gallery")==="list"?"list":"gallery";
 function applyRecLayout(){
   const el=$("#recList");
   if(el)el.classList.toggle("rec-gallery",recLayout==="gallery");
