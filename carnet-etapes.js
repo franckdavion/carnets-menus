@@ -100,7 +100,35 @@
     return k > 1 ? { litres: L, per, count: k, people: n } : null;
   }
 
-  const api = { EQ_DEF, MODE_NEED, MODE_ICON, stepHash, equipOf, hasEq, detailOf, adaptTxt, modesOf, stepsFor, batchOf };
+  /* Quantités écrites dans les étapes (« 1,5 litre d'eau ») : elles suivent le nombre de personnes, comme la liste des ingrédients.
+     Températures, durées, tailles (« boulettes de 30 g », « pour 1 kg » de rôti, « dans chaque ») ne changent pas. */
+  const NUM = '\\d+(?:[.,]\\d+)?';
+  const QTE = new RegExp(`(?<![\\d.,/])(?:(${NUM})(\\s+(?:à|ou)\\s+))?(${NUM})(\\s?)(kg|g|ml|cl|litres?|l|c\\. à s\\.|c\\. à c\\.|cuillères?|verres?|louches?|œufs?|jaunes?|blancs?|sachets?|pincées?)(?![\\p{L}\\d])`, 'gu');
+  const arrondi = (v, u) => {
+    if (u === 'g' || u === 'ml') return v >= 50 ? Math.round(v / 5) * 5 : Math.max(1, Math.round(v));
+    if (u === 'cl') return Math.max(1, Math.round(v));
+    if (u === 'kg' || u === 'l' || u.startsWith('litre')) return Math.max(0.1, Math.round(v * 10) / 10);
+    if (u.startsWith('c.') || u.startsWith('cuill')) return Math.max(0.5, Math.round(v * 2) / 2);
+    return Math.max(1, Math.round(v));
+  };
+  const accord = (u, v) => (/^(litre|verre|louche|œuf|jaune|blanc|sachet|pincée|cuillère)s?$/.test(u) ? u.replace(/s$/, '') + (v >= 2 ? 's' : '') : u);
+  function scaleStepText(texte, ratio) {
+    const t = String(texte ?? '');
+    if (!(ratio > 0) || Math.abs(ratio - 1) < 0.001) return t;
+    return t.replace(QTE, (tout, a, lien, b, esp, u, i) => {
+      const avant = t.slice(Math.max(0, i - 40), i), apres = t.slice(i + tout.length, i + tout.length + 25);
+      if (/(boulettes?|portions?|pâtons?|morceaux|tranches?|steaks?|pièces?|galettes?|parts?) d(e |')(environ )?$/i.test(avant)) return tout;
+      if (/(\bpar|\bchaque) \[?(environ )?$/i.test(avant) || /^[^,.;()]{0,15}(dans|sur) chaque/.test(apres)) return tout;
+      if ((u === 'kg' || /^œuf/.test(u)) && /\b(pour|gigot de|rôti de|poulet de|pièce de) (un |une )?$/i.test(avant)) return tout;
+      if (/(cuve|moule)[^.;]{0,20}$/i.test(avant)) return tout;
+      const un = n => arrondi(Number(n.replace(',', '.')) * ratio, u);
+      const dit = v => String(v).replace('.', ',');
+      const v = un(b);
+      return (a ? dit(un(a)) + lien : '') + dit(v) + esp + accord(u, v);
+    });
+  }
+
+  const api = { scaleStepText, EQ_DEF, MODE_NEED, MODE_ICON, stepHash, equipOf, hasEq, detailOf, adaptTxt, modesOf, stepsFor, batchOf };
   root.CarnetEtapes = api;
   if (typeof module !== "undefined" && module && module.exports) module.exports = api;
 })(globalThis);

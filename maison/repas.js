@@ -2421,7 +2421,7 @@ function rRecipeSheet(k, tab) {
     const n=(s.n||menu.people||4)*mealPortionFactor(s),f=n/(r.serves||4);
     const ing=Array.isArray(s.ingCustom)?s.ingCustom.filter(i=>i.n).map(i=>({n:i.n.trim(),qt:typeof customIngredientQuantity==="function"?mealCustomQuantity(i.qt,s):i.qt||""})):(r.ing||[]).filter(i=>i.n).map(i=>{const[q,u]=toBase(i.q,i.u);const qq=q*ingMult(r,i,f*(r.serves||4));return{n:i.n.trim(),qt:q?fmt(qq,u)||"":""};});
     let steps=[];try{steps=stepsFor(s.id).steps||[];}catch(e){steps=String(r.steps||"").split("\\n").filter(Boolean);}
-    steps=steps.map(x=>typeof x==="string"?x:(x&&(x.t||x.text))||"").filter(Boolean);
+    steps=steps.map(x=>typeof x==="string"?x:(x&&(x.t||x.text))||"").filter(Boolean).map(x=>CarnetEtapes.scaleStepText(x,f));
     return{id:s.id,name:r.name,ph:rPhotoSrc(s.id)||"",time:r.time||0,n,ing,steps,fav:!!r.fav,
       serves:r.serves||4,src:typeof r.source==="string"&&/^https?:/.test(r.source)?r.source:"",
       info:r.note||r.notes||r.description||"",wine:r.wine||r.wines||""};})()`);
@@ -3739,7 +3739,7 @@ async function rCookStart(k, recipeId) {
     toast("Pas d'étapes notées pour cette recette.");
     return;
   }
-  data.steps = rCookWithPrep(data);
+  data = rCookPourRepas(k, { ...data, steps: rCookWithPrep(data) });
   rCookSession = { k: k || "", id: data.id || recipeId || "", data, i: 0 };
   // « Comment le cuire ? » : si la recette existe en plusieurs modes (four, air fryer, autocuiseur…), on le demande avant les étapes.
   const info = rCookModes(rCookSession.id);
@@ -3785,9 +3785,21 @@ async function rCookPick(k) {
   try { cev(`(()=>{const id=${JSON.stringify(s.id)};cookModePick[id]=${JSON.stringify(k)};LS.set("cm_cookmode",cookModePick);if(typeof stepPick==="object"&&stepPick)stepPick[id]="det";})()`); } catch (_) {}
   let data = null;
   try { data = cj(`cookStepsOf(${JSON.stringify(s.id)})`); } catch (_) {}
-  if (data && data.steps && data.steps.length) s.data = { ...s.data, steps: rCookWithPrep(data), prep: data.prep || "", photo: data.photo || s.data.photo };
+  if (data && data.steps && data.steps.length) s.data = { ...s.data, steps: rCookPourRepas(s.k, { steps: rCookWithPrep(data) }).steps, prep: data.prep || "", photo: data.photo || s.data.photo };
   s.mode = k; s.choose = false; s.i = 0;
   rCookDraw();
+}
+/** Pas à pas d'un repas : étapes et ingrédients suivent le nombre de personnes et la portion prévus. */
+function rCookPourRepas(k, data) {
+  if (!k || !CK.ready) return data;
+  try {
+    const x = cj(`(()=>{const s=${slotJs(k)},r=s&&(typeof rx==="function"?rx(s.id):recipes[s.id]);if(!r)return null;
+      const f=(s.n||menu.people||4)*mealPortionFactor(s)/(r.serves||4);
+      const ing=Array.isArray(s.ingCustom)?null:(r.ing||[]).filter(i=>i&&i.n).map(i=>{const[q,u]=toBase(i.q,i.u);return{n:i.n.trim(),qt:q?fmt(q*ingMult(r,i,f*(r.serves||4)),u)||"":""};});
+      return{ratio:f,ing,steps:${JSON.stringify(data.steps || [])}.map(t=>CarnetEtapes.scaleStepText(t,f))};})()`);
+    if (!x) return data;
+    return { ...data, steps: x.steps, ...(x.ing && x.ing.length ? { ing: x.ing } : {}) };
+  } catch (_) { return data; }
 }
 function rCookChoose() { if (!rCookSession || !rCookSession.modes) return; rCookSession.choose = true; rCookRecipeVisible = false; rCookDraw(); }
 /** Étapes affichées : la « préparation » du Carnet (sortir le matériel, couper…) passe en première étape, comme dans le Carnet. */
