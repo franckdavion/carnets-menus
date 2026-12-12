@@ -1517,18 +1517,19 @@ function cxShopHoldResumeHtml() {
   if (typeof mzShopGenerationHeld !== "function" || !mzShopGenerationHeld()) return "";
   return `<div class="card"><p>La liste est vide volontairement. Les ingrédients des repas ne sont pas recalculés.</p><button type="button" class="btn" data-act="cxResumeShop">Recalculer les ingrédients des repas</button></div>`;
 }
+const CX_DIAG_BTN = `<button type="button" class="btn ghost small" onclick="window.mzDiagShow&&window.mzDiagShow()">Diagnostic</button>`;
 function cxShopCloudStatusHtml() {
   if (typeof mzShopCloudInitPending === "function" && mzShopCloudInitPending()) {
-    return `<div class="card muted" role="status"><p>Initialisation du carnet partagé…</p></div>`;
+    return `<div class="card muted" role="status"><p>Initialisation du carnet partagé…</p>${CX_DIAG_BTN}</div>`;
   }
   if (typeof CK !== "undefined" && CK.shopCloudPhase === "sync" && !CK.shopSyncErr) {
-    return `<div class="card muted" role="status"><p>Synchronisation du carnet partagé…</p></div>`;
+    return `<div class="card muted" role="status"><p>Synchronisation du carnet partagé…</p>${CX_DIAG_BTN}</div>`;
   }
   if (typeof mzShopCloudPending === "function" && mzShopCloudPending()) {
     return `<div class="card muted" role="status"><p>Synchronisation du carnet partagé…</p></div>`;
   }
   if (typeof CK !== "undefined" && CK.shopSyncErr) {
-    return `<div class="card warn" role="status"><p>${esc(CK.shopSyncErr)}</p><button type="button" class="btn" data-act="cxRetryCarnetSync">Réessayer la synchronisation</button></div>`;
+    return `<div class="card warn" role="status"><p>${esc(CK.shopSyncErr)}</p><button type="button" class="btn" data-act="cxRetryCarnetSync">Réessayer la synchronisation</button>${CX_DIAG_BTN}</div>`;
   }
   if (typeof CK !== "undefined" && CK.ready && !CK.shopLive) {
     return `<div class="card muted" role="status"><p>Calcul de la liste de courses…</p></div>`;

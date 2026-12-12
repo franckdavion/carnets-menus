@@ -4075,6 +4075,7 @@ document.addEventListener("click", e => {
       carnetPretApresMs: T.carnetPretMs || "pas encore", coursesSynchroApresMs: T.coursesSynchroMs || "pas encore",
       domotiqueMs: T.domotiqueMs === undefined ? "pas encore" : T.domotiqueMs,
       etapesCarnetMs: (typeof CK !== "undefined" && CK.bootMs) ? CK.bootMs : null,
+      dansLeCarnet: (() => { try { return JSON.parse(cev("JSON.stringify({user:!!(cloud&&cloud.user),cloudOn:typeof cloudOn==='function'&&cloudOn(),profil:cloud&&cloud.profile&&cloud.profile.status,syncErr:cloud&&cloud.syncErr,initErr:cloud&&cloud.initErr,busy:cloud&&cloud.busy,sale:LS.get('cm_cloud_dirty',false),dernierSyncIlYaS:Math.round((Date.now()-Number(LS.get('cm_cloud_at',0)))/1000),boutiqueEnAttente:typeof cmHasShopPending==='function'&&cmHasShopPending(),menuEnAttente:typeof cmHasMenuPending==='function'&&cmHasMenuPending()})")); } catch (e) { return "illisible : " + e.message; } })(),
       etatCarnet: (typeof CK !== "undefined") ? { ready: CK.ready, synced: CK.shopSynced, err: CK.err || "", phase: CK.shopCloudPhase || "" } : null,
     };
     return JSON.stringify(o, null, 1);
