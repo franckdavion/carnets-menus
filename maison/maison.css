@@ -3783,3 +3783,20 @@ details.day-card.past-empty>summary span{color:#a9c4e0;font-size:13px;}
 details.day-card.past-empty>summary em{margin-left:auto;font-style:normal;color:#8fb0d1;font-size:13px;}
 details.day-card.past-empty[open]>summary{border-bottom:1px solid rgba(120,170,230,.25);}
 .cx-name,.cx-from-meal{min-height:32px;display:inline-flex;align-items:center;}
+
+/* Ma famille : groupes repliables */
+details.fam-group{margin:12px 0;border:1px solid rgba(110,170,235,.30);border-radius:18px;background:linear-gradient(160deg,rgba(25,55,100,.55),rgba(8,22,46,.75));overflow:hidden;}
+details.fam-group>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:14px 16px;min-height:56px;box-sizing:border-box;cursor:pointer;}
+details.fam-group>summary::-webkit-details-marker{display:none;}
+details.fam-group .fam-ico{font-size:22px;width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:rgba(80,150,230,.18);flex:none;}
+details.fam-group .fam-tt{display:flex;flex-direction:column;min-width:0;flex:1;}
+details.fam-group .fam-tt b{font-size:17px;color:#fff;}
+details.fam-group .fam-tt small{color:#a9c4e0;font-size:12.5px;margin-top:1px;}
+details.fam-group .fam-chev{font-size:24px;color:#9cc4f0;transition:transform .2s;}
+details.fam-group[open]>summary .fam-chev{transform:rotate(90deg);}
+details.fam-group[open]>summary{border-bottom:1px solid rgba(110,170,235,.22);}
+details.fam-group .fam-body{padding:6px 14px 14px;}
+details.fam-group .fam-body>h2{display:none;}
+details.fam-group .fam-sub{margin:16px 2px 6px;font-size:14px;letter-spacing:.02em;color:#bcd6f2;font-weight:700;}
+details.fam-group .fam-body .card{margin-top:6px;}
+@media(prefers-reduced-motion:reduce){details.fam-group .fam-chev{transition:none;}}
