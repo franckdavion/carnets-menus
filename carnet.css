@@ -825,7 +825,7 @@ html,body{overflow-x:hidden;}
 .tk-head{border-bottom:0;padding-bottom:0}
 .tk-head .sum{display:flex;align-items:baseline;justify-content:space-between;gap:10px;width:100%;font-family:inherit}
 .tk-head .sum b{font-size:22px;color:var(--ink)}.tk-head .sum span{font-size:13px;color:var(--muted);text-align:right}
-#shopDays .dchips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}#shopDays .dchip{flex:none}
+
 details.shop-plan,details.s2-cart,details.s2-plus{border:1px solid var(--line);border-radius:14px;margin:12px 0;background:var(--surface)}
 details.shop-plan>summary,details.s2-cart>summary,details.s2-plus>summary{list-style:none;cursor:pointer;padding:13px 15px;font-weight:700;display:flex;justify-content:space-between;align-items:center;min-height:48px;box-sizing:border-box}
 details.shop-plan>summary::-webkit-details-marker,details.s2-cart>summary::-webkit-details-marker,details.s2-plus>summary::-webkit-details-marker{display:none}

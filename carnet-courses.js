@@ -6,6 +6,12 @@ function eraseItem(i){const until=haveUntil(),today=ymd(new Date());menu.bought=
 function renderShop(items,extras,ids){
   const all=shopDates(), sel=visibleShopDates(), selK=sel.map(x=>x.key);
   const meals=sel.reduce((a,x)=>a+x.locked,0), unlocked=sel.reduce((a,x)=>a+x.n-x.locked,0);
+  /* sélection périmée : seuls des jours déjà passés sont cochés alors que des jours à venir sont prévus → on remet les jours à venir (cas vu le 12/12 : « Jeu. 10 » seul, liste vide) */
+  {const t0=ymd(new Date());
+   if(sel.length&&sel.every(x=>x.key<t0)&&!window.__shopHealing){
+     const fut=(Array.isArray(menu.shopDays)?menu.shopDays:[]).filter(k=>k>=t0&&all.some(x=>x.key===k));
+     if(fut.length){window.__shopHealing=1;setTimeout(()=>{try{setVisibleShopDays(fut);}finally{window.__shopHealing=0;}},0);}
+   }}
   $("#shopDays").innerHTML=all.length?`<span class="label">Courses pour</span><div class="dchips">${all.map(x=>{const on=selK.includes(x.key);return`<span class="dchip${on?" on":""}"><button type="button" data-act="shopDay" data-d="${x.key}" aria-pressed="${on}">${on?"✓ "+esc(dayShort(x)):esc(dayShort(x))+` · ${x.n} repas`}</button></span>`;}).join("")}</div>
     <div class="row" style="gap:14px"><button type="button" class="link" data-act="shopDaysAll">Tous les jours</button><button type="button" class="link" data-act="shopDaysNone">Aucun</button></div><details class="shop-plan"><summary>Repas pris en compte <small>· ${meals} repas</small></summary>${shopPlanHtml(sel)}</details>`
     :`<span class="muted" style="font-size:13px">Aucun repas prévu dans les 3 prochaines semaines.</span>`;
@@ -18,7 +24,9 @@ function renderShop(items,extras,ids){
   const hint=false&&unlocked?`<div class="note" style="margin-top:12px">${unlocked} repas du menu ${unlocked>1?"ne sont pas verrouillés":"n'est pas verrouillé"} : verrouillez-${unlocked>1?"les":"le"} pour ajouter ${unlocked>1?"leurs":"ses"} ingrédients.</div>`:"";
   const hv=shopping(true).filter(isHave).sort((a,b)=>a.n.localeCompare(b.n,"fr"));
   const hvHtml=hv.length?`<details class="rayon"><summary class="muted" style="font-size:13px;cursor:pointer">Déjà à la maison (${hv.length}) · ingrédients masqués de la liste</summary>${hv.map(i=>`<div class="item" style="cursor:default"><span class="ing-slot">${IngredientEmoji.html(i.n)}</span><span class="nm muted">${esc(i.n)}</span><span class="q muted">${esc(fmt(i.q,i.u))}</span><button type="button" class="have" data-act="haveUndo" data-k="${esc(i.key)}">Remettre</button></div>`).join("")}<button type="button" class="link" data-act="haveReset" style="margin-top:6px">Tout remettre dans la liste</button></details>`:"";
-  if(!items.length&&!extras.length){el.innerHTML=hint+hvHtml+`<div class="muted" style="padding:16px 0">${sel.length?"Touchez un jour ci-dessus : ses repas et leurs ingrédients arrivent dans la liste.":"Choisissez ci-dessus les jours pour lesquels vous faites les courses."}</div>`;$("#shopCart").innerHTML="";const fb0=$("#shopFinishBtn");if(fb0){fb0.disabled=true;fb0.textContent="Courses terminées";}
+  if(!items.length&&!extras.length){el.innerHTML=hint+hvHtml+`<div class="muted" style="padding:16px 0">${(()=>{const t0=ymd(new Date()),other=all.filter(x=>x.key>=t0&&x.locked>0&&!selK.includes(x.key));
+      if(other.length)return `<b>Rien à prendre pour les jours cochés.</b> Des repas sont prévus ${other.map(x=>esc(dayShort(x))).join(", ")} : touchez « Tous les jours » pour les voir.`;
+      return sel.length?"Touchez un jour ci-dessus : ses repas et leurs ingrédients arrivent dans la liste.":"Choisissez ci-dessus les jours pour lesquels vous faites les courses.";})()}</div>`;$("#shopCart").innerHTML="";const fb0=$("#shopFinishBtn");if(fb0){fb0.disabled=true;fb0.textContent="Courses terminées";}
     $("#shopClearBox").innerHTML=shopClearAsk?`<span>Vider toute la liste ?</span><button type="button" class="btn danger" data-act="shopClearYes">Oui, vider</button><button type="button" class="btn ghost" data-act="shopClearNo">Non</button>`:`<button type="button" class="s2-row danger" data-act="shopClear">Vider la liste <span>›</span></button>`;return;}
   const aisleOf=i=>typeof shopResolveAisle==="function"?shopResolveAisle(i.n,i.r):(RAYONS.includes(i.r)?i.r:"Divers");
   const extraAisle=x=>typeof shopResolveAisle==="function"?shopResolveAisle(x.t,"Divers"):"Divers";
@@ -49,6 +57,28 @@ function renderShop(items,extras,ids){
   const fb=$("#shopFinishBtn");if(fb){fb.disabled=!cartTotal;fb.textContent=cartTotal?`Courses terminées (${cartTotal} au panier)`:"Courses terminées";}
   $("#shopClearBox").innerHTML=shopClearAsk?`<span>Vider toute la liste ? Les repas restent au menu, à rajouter aux courses.</span><button type="button" class="btn danger" data-act="shopClearYes">Oui, vider</button><button type="button" class="btn ghost" data-act="shopClearNo">Non</button>`:`<button type="button" class="s2-row danger" data-act="shopClear">Vider la liste <span>›</span></button>`;
   const pd=$("#shopPlus");if(pd&&shopClearAsk)pd.open=true;
+}
+
+/* Diagnostic : ce que contient ce téléphone (à copier et envoyer quand la liste ne colle pas avec Maisonnée) */
+function shopDiag(){
+  const t0=ymd(new Date());let info={};
+  try{
+    const its=shopping();
+    info={version:(document.querySelector('script[src*="carnet-courses.js"]')||{}).src||"",aujourdhui:t0,
+      joursCoches:visibleShopDates().map(x=>x.key),shopDays:menu.shopDays||null,shopViewDays:menu.shopViewDays||null,
+      articles:its.map(i=>i.n+(menu.checked&&menu.checked[i.key]?" [panier]":"")),
+      ajouts:(menu.extras||[]).map(x=>x.t+(x.done?" [panier]":"")),
+      cloud:{actif:typeof cloudOn==="function"&&cloudOn(),erreurSync:(typeof cloud!=="undefined"&&cloud.syncErr)||"",erreurInit:(typeof cloud!=="undefined"&&cloud.initErr)||"",
+        sale:!!LS.get("cm_cloud_dirty",false),derniereSynchroIlYaS:Math.round((Date.now()-Number(LS.get("cm_cloud_at",0)))/1000)},
+      embarque:typeof cmMaisonneeEmbedCourses==="function"&&cmMaisonneeEmbedCourses()};
+  }catch(e){info={erreur:String(e&&e.message||e)};}
+  const txt=JSON.stringify(info,null,2);
+  const old=document.getElementById("shopDiagBox");if(old)old.remove();
+  const d=document.createElement("div");d.id="shopDiagBox";d.style.cssText="position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;padding:14px";
+  d.innerHTML='<div style="background:#fff;color:#111;border-radius:14px;padding:14px;width:100%;max-width:520px;max-height:85vh;display:flex;flex-direction:column;gap:10px"><b>Diagnostic des courses</b><textarea readonly style="flex:1;min-height:240px;font:12px/1.35 ui-monospace,monospace"></textarea><div style="display:flex;gap:8px"><button type="button" class="btn primary" id="sdCopy">Copier</button><button type="button" class="btn" id="sdClose">Fermer</button></div></div>';
+  document.body.appendChild(d);d.querySelector("textarea").value=txt;
+  d.querySelector("#sdClose").onclick=()=>d.remove();
+  d.querySelector("#sdCopy").onclick=async()=>{try{await navigator.clipboard.writeText(txt);toast&&toast("Copié.");}catch(_){d.querySelector("textarea").select();}};
 }
 
 /* coche d'un coup toutes les lignes d'un même produit (carottes 800 g + carottes 10) */
