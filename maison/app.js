@@ -1327,7 +1327,11 @@ async function mzReadSession(tries) {
 
 function mzWakeDomotique() {
   try {
-    if (typeof window.domWakeAfterAuth === "function") window.domWakeAfterAuth();
+    if (typeof window.domWakeAfterAuth === "function") {
+      const t0 = performance.now(); window.mzDiagT = window.mzDiagT || {};
+      const r = window.domWakeAfterAuth();
+      if (r && typeof r.then === "function") r.then(() => { window.mzDiagT.domotiqueMs = Math.round(performance.now() - t0); }, () => { window.mzDiagT.domotiqueMs = -1; });
+    }
   } catch (e) {}
 }
 

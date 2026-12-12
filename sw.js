@@ -1,4 +1,4 @@
-const CACHE="carnet-v320";
+const CACHE="carnet-v321";
 const FILES=["./","index.html","carnet.css","ingredient-arts.js","ingredient-emojis.js","public-site.js","carnet-outils.js","carnet-calc.js","carnet-corrections.js","maison/cloud-first.js","carnet-ledger.js","carnet-base.js","carnet-agenda.js","carnet-semaine.js","carnet-courses.js","carnet-photos.js","carnet-repas.js","carnet-move.js","carnet-etapes.js","carnet-editeur.js","carnet-partage.js","carnet-copy-watch.js","carnet-cloud.js","manifest.json","icon-180.png","icon-192.png","icon-512.png","maison/espace.js","maison/shared-constants.js","maison/meals-project.js","maison/pont.js","maison/vendor/supabase.min.js","navigation-retour.js"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:"reload"})))));self.skipWaiting();});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&!k.startsWith("carnet-archive")).map(k=>caches.delete(k)))));self.clients.claim();});

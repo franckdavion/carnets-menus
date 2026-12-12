@@ -4054,3 +4054,50 @@ document.addEventListener("click", e => {
     mzAddPaint();
   } catch (err) { console.warn("mzAdd", err); toast("Le Carnet n'a pas répondu."); }
 });
+
+/* ---------- Mesures de temps (appui long sur « Notre maison » / le titre, ou ?diag=1) ---------- */
+(function mzDiagInit() {
+  const T = (window.mzDiagT = window.mzDiagT || {});
+  const t0 = performance.now();
+  const iv = setInterval(() => {
+    const now = Math.round(performance.now());
+    if (!T.carnetPretMs && typeof CK !== "undefined" && CK.ready) T.carnetPretMs = now;
+    if (!T.coursesSynchroMs && typeof CK !== "undefined" && CK.shopSynced) T.coursesSynchroMs = now;
+    if (T.carnetPretMs && T.coursesSynchroMs && T.domotiqueMs !== undefined) clearInterval(iv);
+    if (now > 120000) clearInterval(iv);
+  }, 200);
+  function texte() {
+    const nav = performance.getEntriesByType("navigation")[0] || {};
+    const c = navigator.connection || {};
+    const o = {
+      version: window.MZ_BUILD, ouvertureMs: Math.round(nav.domContentLoadedEventEnd || 0), chargeMs: Math.round(nav.loadEventEnd || 0),
+      reseau: (c.effectiveType || "?") + " " + (c.downlink || "?") + " Mb/s " + (c.rtt || "?") + " ms",
+      carnetPretApresMs: T.carnetPretMs || "pas encore", coursesSynchroApresMs: T.coursesSynchroMs || "pas encore",
+      domotiqueMs: T.domotiqueMs === undefined ? "pas encore" : T.domotiqueMs,
+      etapesCarnetMs: (typeof CK !== "undefined" && CK.bootMs) ? CK.bootMs : null,
+      etatCarnet: (typeof CK !== "undefined") ? { ready: CK.ready, synced: CK.shopSynced, err: CK.err || "", phase: CK.shopCloudPhase || "" } : null,
+    };
+    return JSON.stringify(o, null, 1);
+  }
+  function montrer() {
+    let d = document.getElementById("mzDiag"); if (d) d.remove();
+    d = document.createElement("div"); d.id = "mzDiag";
+    d.style.cssText = "position:fixed;left:8px;right:8px;top:8px;z-index:2147483000;background:#041126;color:#cfe8ff;border:1px solid #4ba8e9;border-radius:12px;padding:10px;font:12px/1.35 ui-monospace,monospace;max-height:80vh;overflow:auto;white-space:pre-wrap";
+    const pre = document.createElement("div"); pre.textContent = texte();
+    const b1 = document.createElement("button"), b2 = document.createElement("button");
+    b1.textContent = "Copier"; b2.textContent = "Fermer";
+    for (const b of [b1, b2]) b.style.cssText = "margin:8px 8px 0 0;padding:8px 14px;border-radius:8px;border:1px solid #4ba8e9;background:#0b2a55;color:#fff";
+    b1.onclick = () => { try { navigator.clipboard.writeText(pre.textContent); b1.textContent = "Copié"; } catch (_) {} };
+    b2.onclick = () => d.remove();
+    d.append(pre, b1, b2); document.body.appendChild(d);
+  }
+  window.mzDiagShow = montrer;
+  let timer = null;
+  document.addEventListener("touchstart", e => {
+    const t = e.target.closest && e.target.closest(".hh-name, .mn-house h2, header.top h1, header.top .title");
+    if (!t) return;
+    clearTimeout(timer); timer = setTimeout(montrer, 900);
+  }, { passive: true });
+  ["touchend", "touchmove", "touchcancel"].forEach(ev => document.addEventListener(ev, () => clearTimeout(timer), { passive: true }));
+  try { if (new URLSearchParams(location.search).get("diag") === "1") setTimeout(montrer, 4000); } catch (_) {}
+})();
