@@ -486,6 +486,7 @@ function rNeedCarnet(then, opts) {
 let ckSig = "";
 setInterval(() => {
   if (!CK.ready || screen !== "app" || document.visibilityState !== "visible") return;
+  if (view !== "repas" && view !== "courses" && view !== "home") return; // les autres écrans n'affichent pas le menu
   let sg = ""; try { sg = cev("hashOf([menu.weeks,menu.checked,menu.checkedQty,menu.extras,menu.shopDays,menu.have,menu.shopExtra,menu.bought])"); } catch (_) { return; }
   if (ckSig && sg !== ckSig) {
     if (typeof refreshCarnetPlan === "function") refreshCarnetPlan();

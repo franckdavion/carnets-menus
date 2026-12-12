@@ -3776,3 +3776,15 @@ dialog.sheet .sheet-sticky.mf-bar.une{grid-template-columns:1fr}
 .mn-card{animation:none!important;}
 .cal-create .cal-create-fab{bottom:auto!important;right:auto!important;}
 .mz-shop-sticky-enter,.mz-shop-store-header{max-width:none!important;}
+/* Liseré fixe : on retire les grandes ombres qui formaient un halo carré sombre autour des cartes. */
+.mn-card{box-shadow:
+  0 0 0 1px rgba(244,253,255,.40),
+  0 0 6px rgba(var(--mn-c-light),.55),
+  0 3px 8px rgba(0,5,20,.35),
+  inset 0 2px 2px rgba(255,255,255,.90),
+  inset 0 -2px 2px rgba(var(--mn-c-light),.70),
+  inset 2px 0 5px rgba(233,251,255,.28)!important;}
+/* Fiche repas / recette sur téléphone : la fiche laisse 12 px en bas ; on les remplit au lieu de montrer la page derrière. */
+@media (max-width:700px){
+  dialog.sheet[open].sheet-full::backdrop{background:#090f21;}
+}

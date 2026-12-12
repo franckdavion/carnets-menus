@@ -2598,7 +2598,9 @@ async function mzPollMsgs() {
 }
 function mzStartMsgPoll() {
   clearInterval(mzMsgPollTimer);
-  mzMsgPollTimer = setInterval(() => mzPollMsgs(), 4000);
+  // 4 s seulement dans Messages ; ailleurs 20 s (le temps réel prévient déjà des nouveaux messages)
+  let mzMsgTick = 0;
+  mzMsgPollTimer = setInterval(() => { if (view === "messages" || ++mzMsgTick % 5 === 0) mzPollMsgs(); }, 4000);
 }
 async function sendMsg(body) {
   if (!S.me) { toast("Votre compte n'est relié à aucun membre de ce foyer."); return false; }
@@ -3087,7 +3089,16 @@ const I = {
 const TABS = [["today", "Aujourd'hui", I.today], ["tasks", "Tâches", I.tasks], ["agenda", "Agenda", I.agenda], ["repas", "Repas", I.repas], ["messages", "Messages", I.chat]];
 
 /* ---------- render ---------- */
+let mzLastRenderView = null;
 function render() {
+  // même écran redessiné : on garde la position de défilement (changement de vue : retour en haut géré ailleurs)
+  const keepY = (mzLastRenderView === view && screen === "app") ? (window.scrollY || 0) : null;
+  mzLastRenderView = view;
+  const r = renderCore();
+  if (keepY) { window.scrollTo(0, keepY); requestAnimationFrame(() => window.scrollTo(0, keepY)); }
+  return r;
+}
+function renderCore() {
   pending = false;
   const app = $("#app");
   if (screen === "loading") { app.innerHTML = `<div class="welcome wrap"><p class="muted">Chargement…</p></div>`; return; }
