@@ -165,7 +165,16 @@ function mzCarnetEvalCloudSync(syncT0) {
     let at=readAt();
     if(at>=t0) return true;
     if(typeof cloudSync==='function'){
-      try{await cloudSync();}catch(e){
+      let essai=0;
+      try{
+        for(;;){
+          try{await cloudSync();break;}catch(e2){
+            const msg=String((e2&&e2.message)||'')+' '+String((typeof cloud!=='undefined'&&cloud.syncErr)||'');
+            if(/push_pending/.test(msg)&&++essai<4&&!(readAt()>=t0)){await new Promise(r=>setTimeout(r,2000));continue;}
+            throw e2;
+          }
+        }
+      }catch(e){
         at=readAt();
         if(at>=t0) return true;
         const d=(typeof cloud!=='undefined'&&cloud.syncErr)||(e&&e.message)||'cloud';

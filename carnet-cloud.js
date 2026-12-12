@@ -45,8 +45,12 @@ async function cloudSession(ses){
     }else if(embed&&dirty&&!diag){
       const m=$("#ac-sync");if(m)m.textContent="⏳ Envoi des modifications…";
       try{await cloudPush();await cmPushSettled();
-      if(LS.get("cm_cloud_dirty",false)&&!cmOnlyRecipeFailure()&&!(typeof cmHasShopPending==="function"&&cmHasShopPending()&&!(typeof cmHasMenuPending==="function"&&cmHasMenuPending())))throw new Error(cloud.syncErr||(cloud.lastErr&&cloud.lastErr[0])||"push_pending");
-      if(m)m.textContent="⏳ Lecture cloud…";await cloudPull();LS.set("cm_cloud_at",Date.now());cloud.msg="";cloud.syncErr="";if(m)m.textContent="✓ À jour · "+new Date().toLocaleTimeString("fr-FR");}
+      if(LS.get("cm_cloud_dirty",false)&&!cmOnlyRecipeFailure()&&!(typeof cmHasShopPending==="function"&&cmHasShopPending()&&!(typeof cmHasMenuPending==="function"&&cmHasMenuPending()))){
+        /* envoi pas encore terminé à la réouverture : on ne lit pas ici (rien n'est écrasé), mais on ne fait PAS échouer l'initialisation.
+           Le Carnet devient « prêt » ; la synchronisation des courses (cloudSync) renvoie puis lit, avec ses propres réessais. */
+        cloud.syncErr=cloud.syncErr||"push_pending";if(m)m.textContent="⏳ Envoi des modifications…";
+      }else{
+      if(m)m.textContent="⏳ Lecture cloud…";await cloudPull();LS.set("cm_cloud_at",Date.now());cloud.msg="";cloud.syncErr="";if(m)m.textContent="✓ À jour · "+new Date().toLocaleTimeString("fr-FR");}}
       catch(e){cloud.syncErr=(e&&e.message)||"réseau ?";throw e;}
     }else await cloudSync();
     cm96StartRealtime();}};
