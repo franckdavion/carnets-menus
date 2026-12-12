@@ -12,7 +12,8 @@ function render(){
   const ids=filledSlots();
   $("#b-menu").textContent=ids.length||""; $("#b-menu").hidden=!ids.length;
   const items=shopping(), extras=menu.extras||[];
-  const left=items.length+extras.length;
+  /* pastille = ce qu'il RESTE à prendre (ni au panier, ni coché) ; avant, elle comptait toutes les lignes, panier compris */
+  const left=items.filter(i=>!(menu.checked&&menu.checked[i.key])).length+extras.filter(x=>!(x&&x.done)).length;
   $("#b-shop").textContent=left||""; $("#b-shop").hidden=!left;
   {const nn=newsCount();$("#b-rec").textContent=nn||"";$("#b-rec").hidden=!nn;}
   if($("#now"))renderNow();

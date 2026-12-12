@@ -292,7 +292,7 @@ window.maisonneeRestoreFinishMenu=function(snap){
 function renderTrips(){
   $("#finishNote").innerHTML=lastFinish?`<div class="note row" style="justify-content:space-between">Courses terminées.<button type="button" class="btn" data-act="finishUndo">Annuler</button></div>`:"";
   const tr=menu.trips||[];
-  $("#tripList").innerHTML=tr.length?`<details class="field" style="margin-top:8px"><summary class="label" style="cursor:pointer">Courses précédentes (${tr.length})</summary>${tr.map((t,ti)=>`<details class="trip"><summary>${esc(parseYmd(t.d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"short"}))} · ${t.got.length} article${t.got.length>1?"s":""}</summary>
+  $("#tripList").innerHTML=tr.length?`<details class="field" style="margin-top:8px"><summary class="label" style="cursor:pointer">Courses précédentes (${tr.length})</summary>${tr.map((t,ti)=>({t,ti})).sort((x,y)=>String(y.t.d).localeCompare(String(x.t.d))).map(({t,ti})=>`<details class="trip"><summary>${esc(parseYmd(t.d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"short"}))} · ${t.got.length} article${t.got.length>1?"s":""}</summary>
       ${RAYONS.map(ry=>{const its=t.got.filter(x=>x.r===ry);return its.length?`<div class="rayon"><h4>${esc(ry)}</h4>${its.map(x=>`<div class="item" style="cursor:default"><span class="dot"></span><span class="nm">${esc(x.n)}</span><span class="q">${esc(x.q)}</span><span></span></div>`).join("")}</div>`:"";}).join("")}
       ${t.miss.length?`<p class="muted" style="font-size:13px;margin:8px 0 0">Non coché : ${esc(t.miss.join(", "))}</p>`:""}
       <button type="button" class="link" data-act="tripReuse" data-i="${ti}" style="margin-top:8px">Remettre dans la liste</button></details>`).join("")}</details>`:"";

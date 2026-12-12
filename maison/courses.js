@@ -1447,7 +1447,7 @@ function cxHistSheet(i) {
   if (i == null || i === "") {
     openSheet("Courses précédentes", trips.length
       ? `<p class="muted small" style="margin:4px 0 10px">Les sorties enregistrées quand vous tapez « Courses terminées ». Consulter ne change pas la liste actuelle.</p>
-        <div class="list">${trips.map((t, ti) => `<button type="button" class="cx-item cx-hist-row" data-act="cxHistSee" data-i="${ti}">
+        <div class="list">${trips.map((t, ti) => ({ t, ti })).sort((x, y) => String(y.t.d).localeCompare(String(x.t.d))).map(({ t, ti }) => `<button type="button" class="cx-item cx-hist-row" data-act="cxHistSee" data-i="${ti}">
           <span class="nm"><strong>${esc(cxHistLabel(t.d))}</strong><span class="cx-from">${t.got.length} article${t.got.length > 1 ? "s" : ""} acheté${t.got.length > 1 ? "s" : ""}${t.miss.length ? ` · ${t.miss.length} non coché${t.miss.length > 1 ? "s" : ""}` : ""}</span></span>
         </button>`).join("")}</div>`
       : `<p class="muted">Aucune sortie enregistrée pour l’instant. Terminez une liste une première fois pour la retrouver ici.</p>`);
