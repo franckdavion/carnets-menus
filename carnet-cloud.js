@@ -651,6 +651,13 @@ var fromMz=false;
 (function(){const u=new URL(location.href);if(u.searchParams.get("ajouter")!=="1"||u.searchParams.get("arriere-plan"))return;
   u.searchParams.delete("ajouter");history.replaceState(null,"",u.pathname+u.search+u.hash);
   setTimeout(()=>{view="rec";render();const m=$("#recActions");if(m)m.open=true;},400);})();
+// Partage depuis l'iPhone (Raccourci « Ajouter au Carnet ») : ?lien=<adresse ou texte> ouvre Recettes, le panneau « Coller un lien » et préremplit la zone. Un appui sur « Importer » termine ; rien n'est envoyé tout seul.
+(function(){const u=new URL(location.href),l=u.searchParams.get("lien");if(!l||u.searchParams.get("arriere-plan"))return;
+  u.searchParams.delete("lien");history.replaceState(null,"",u.pathname+u.search+u.hash);
+  let n=0;const t=setInterval(()=>{n++;const box=document.getElementById("linksIn");
+    const b=document.getElementById("linksIn");
+    if(b&&n>=4){clearInterval(t);if(typeof render==="function"&&view!=="rec"){view="rec";render();}const a=document.getElementById("recActions");if(a)a.open=false;const w=document.getElementById("recWebPanel");if(w)w.open=true;b.value=l.slice(0,4000);b.scrollIntoView({block:"center"});}
+    else if(n>40)clearInterval(t);},250);})();
 // hidden copy inside Maisonnée: no password field, so the iPhone never offers to save a password for it
 if(new URLSearchParams(location.search).get("arriere-plan")){const strip=()=>document.querySelectorAll('input[type=password]').forEach(i=>{i.type="text";i.autocomplete="off";i.value="";});
   strip();new MutationObserver(strip).observe(document.body,{childList:true,subtree:true});}
