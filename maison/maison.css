@@ -3771,3 +3771,8 @@ dialog.sheet .sheet-sticky.mf-bar.une{grid-template-columns:1fr}
 .mf-sous summary i{width:24px;flex:none;font-style:normal;text-align:center}
 .mf-sous button{border-top:1px solid var(--line);background:rgba(255,255,255,.05)}
 .mf-liste .mf-sous+button{border-top:1px solid var(--line)}
+
+/* Correctifs 20261212b1 : liserés d'Accueil immobiles (plus de redessin continu), bouton « + » à sa place, bande « En magasin » pleine largeur. */
+.mn-card{animation:none!important;}
+.cal-create .cal-create-fab{bottom:auto!important;right:auto!important;}
+.mz-shop-sticky-enter,.mz-shop-store-header{max-width:none!important;}
