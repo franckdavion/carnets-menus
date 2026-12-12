@@ -44,10 +44,8 @@ async function cloudSession(ses){
       catch(e){cloud.syncErr=(e&&e.message)||"réseau ?";throw e;}
     }else if(embed&&dirty&&!diag){
       const m=$("#ac-sync");if(m)m.textContent="⏳ Envoi des modifications…";
-      try{const bloque=()=>LS.get("cm_cloud_dirty",false)&&!cmOnlyRecipeFailure()&&!(typeof cmHasShopPending==="function"&&cmHasShopPending()&&!(typeof cmHasMenuPending==="function"&&cmHasMenuPending()));
-      // un envoi encore en cours à la réouverture : on réessaie seul (3 essais, 1,5 s) au lieu d'afficher « push_pending » et d'attendre un appui
-      for(let k=0;k<3;k++){await cloudPush();await cmPushSettled();if(!bloque())break;if(k<2)await new Promise(r=>setTimeout(r,1500));}
-      if(bloque())throw new Error(cloud.syncErr||(cloud.lastErr&&cloud.lastErr[0])||"push_pending");
+      try{await cloudPush();await cmPushSettled();
+      if(LS.get("cm_cloud_dirty",false)&&!cmOnlyRecipeFailure()&&!(typeof cmHasShopPending==="function"&&cmHasShopPending()&&!(typeof cmHasMenuPending==="function"&&cmHasMenuPending())))throw new Error(cloud.syncErr||(cloud.lastErr&&cloud.lastErr[0])||"push_pending");
       if(m)m.textContent="⏳ Lecture cloud…";await cloudPull();LS.set("cm_cloud_at",Date.now());cloud.msg="";cloud.syncErr="";if(m)m.textContent="✓ À jour · "+new Date().toLocaleTimeString("fr-FR");}
       catch(e){cloud.syncErr=(e&&e.message)||"réseau ?";throw e;}
     }else await cloudSync();
@@ -601,7 +599,7 @@ async function cloudSync(manual){
   cm96Flight=(async()=>{
     try{if(m)m.textContent=pullOnly?"⏳ Lecture cloud…":"⏳ Synchronisation…";
     let n=0;
-    if(!pullOnly&&LS.get("cm_cloud_dirty",false)){for(let k=0;k<3;k++){await cloudPush();await cmPushSettled();if(!LS.get("cm_cloud_dirty",false))break;if(k<2)await new Promise(r=>setTimeout(r,1500));}}
+    if(!pullOnly&&LS.get("cm_cloud_dirty",false)){await cloudPush();await cmPushSettled();}
     if(LS.get("cm_cloud_dirty",false)&&!pullOnly){
       const shopOnlyPending=typeof cmHasShopPending==="function"&&cmHasShopPending()&&!(typeof cmHasMenuPending==="function"&&cmHasMenuPending());
       if(!shopOnlyPending&&!cmOnlyRecipeFailure()){
