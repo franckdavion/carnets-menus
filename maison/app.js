@@ -1900,16 +1900,20 @@ function softRender() {
   }, 48);
 }
 
+/* Le livre complet n'est chargé qu'une fois : une liste partielle (recettes du menu de la semaine, évènement temps réel)
+   ne doit JAMAIS faire croire qu'il l'est (bug : 67 recettes au lieu de 954 sur le téléphone de Christine). */
+let mzRecipesFullRef = null;
 async function loadRecipes() {
-  if (S.recipes) return S.recipes;
-  if (mode !== "cloud") { S.recipes = DEMO_RECIPES; return S.recipes; }
+  if (S.recipes && S.recipes === mzRecipesFullRef) return S.recipes;
+  if (mode !== "cloud") { S.recipes = DEMO_RECIPES; mzRecipesFullRef = S.recipes; return S.recipes; }
   let all = [], error = null;
   for (let from = 0; ; from += 1000) {
     const r = await sb.from("recipes").select("id,legacy_id,name,cat,time,serves,ing,image,photo_path,steps").order("name").range(from, from + 999);
     if (r.error) { error = r.error; break; }
     all = all.concat(r.data || []); if (!r.data || r.data.length < 1000) break;
   }
-  S.recipes = error && !all.length ? [] : all;
+  S.recipes = error && !all.length ? (S.recipes || []) : all;
+  if (!error) mzRecipesFullRef = S.recipes;
   await mzCorrectionsRefresh();
   if (typeof loadFavs === "function") await loadFavs();
   return S.recipes;
