@@ -3788,3 +3788,17 @@ dialog.sheet .sheet-sticky.mf-bar.une{grid-template-columns:1fr}
 @media (max-width:700px){
   dialog.sheet[open].sheet-full::backdrop{background:#090f21;}
 }
+
+/* F : confort. Météo lisible sur la photo ; jours passés vides repliés ; pastilles et zones tactiles ; zoom au pincement permis. */
+.mn-weather-main,.mn-weather-main *{text-shadow:0 1px 3px rgba(0,8,24,.95),0 0 10px rgba(0,8,24,.75);}
+.ultimate-today-weather{background:linear-gradient(90deg,rgba(4,14,34,.50),rgba(4,14,34,.22) 80%,transparent);border-radius:14px;}
+html{touch-action:manipulation;}
+.r-meal-badge,.slot .keep.r-meal-badge{font-size:12px!important;}
+details.day-card.past-empty{padding:0;}
+details.day-card.past-empty>summary{list-style:none;display:flex;align-items:baseline;gap:8px;padding:12px 14px;min-height:44px;box-sizing:border-box;cursor:pointer;color:#d7e8fb;}
+details.day-card.past-empty>summary::-webkit-details-marker{display:none;}
+details.day-card.past-empty>summary b{font-size:16px;}
+details.day-card.past-empty>summary span{color:#a9c4e0;font-size:13px;}
+details.day-card.past-empty>summary em{margin-left:auto;font-style:normal;color:#8fb0d1;font-size:13px;}
+details.day-card.past-empty[open]>summary{border-bottom:1px solid rgba(120,170,230,.25);}
+.cx-name,.cx-from-meal{min-height:32px;display:inline-flex;align-items:center;}

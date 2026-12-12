@@ -1830,7 +1830,11 @@ VIEWS.repas = function () {
     <div class="r-actions"><button class="btn primary" type="button" data-act="rPropose">✨ Proposer ma semaine</button><button class="btn" type="button" data-act="mzNewRecipe">＋ Recette</button><button class="icon-btn" type="button" data-act="rPrefs" aria-label="Réglages de la proposition" title="Réglages de la proposition">⚙️</button></div>${rGMealNeedsAttention() ? `<p class="r-sync">⚠️ ${esc(rGoogleMealsHint())} <button type="button" class="linkbtn small" data-act="rGoogleMeals">Mettre à jour maintenant</button></p>` : ""}`;
   for (let i = 0; i < 7; i++) {
     const day = addDays(rWeek, i), dn = RDAYS[i];
-    out += `<section class="day-card ${day === d ? "today" : ""}" data-day="${dn}"><header><h3>${dn}<span>${esc(fmtShort(day))}</span></h3></header>`;
+    // jour passé sans rien de noté : une seule ligne repliée (on peut la déplier pour noter un repas)
+    const pastEmpty = day < d && ["midi", "soir"].every(m => { const y = sl[dn + "|" + m]; return !y || (!y.name && !y.left && !y.note && !y.skip); });
+    out += pastEmpty
+      ? `<details class="day-card past-empty" data-day="${dn}"><summary><b>${dn}</b><span>${esc(fmtShort(day))}</span><em>rien noté</em></summary>`
+      : `<section class="day-card ${day === d ? "today" : ""}" data-day="${dn}"><header><h3>${dn}<span>${esc(fmtShort(day))}</span></h3></header>`;
     for (const m of ["midi", "soir"]) {
       const k = dn + "|" + m, x = sl[k] || { s: null, name: "", past: false, skip: false, kind: "", left: "", note: "", ent: "", des: "" };
       const state = mzHeldStatus(k) || displayMealState(x.s, k);
@@ -1845,7 +1849,7 @@ VIEWS.repas = function () {
           : x.skip ? "Pas de repas prévu" : x.past ? `<span class="muted small">— noter ce qu'on a mangé</span>` : "Choisir"}</span>
         ${pin}</button>`;
     }
-    out += `</section>`;
+    out += pastEmpty ? `</details>` : `</section>`;
   }
   const legendHtml = MEAL_STATES.map(st => `<span class="r-legend-item"><i class="r-meal-badge ${mealBadgeClass(st)}">${mealBadgeLabel(st)}</i><small>${({"Proposé":"À valider","Gardé":"Confirmé","En courses":"À acheter","Courses faites":"Coché au caddie","Terminé":"Cuisiné"})[st]}</small></span>`).join("");
   out += `<details class="r-legend-fold"><summary>ℹ️ Aide et légende</summary><p class="muted small" style="margin:0 2px 8px">Touchez un repas pour sa fiche. Appui long pour en changer, le retirer ou le déplacer.</p><div class="r-legend" aria-label="Légende des états des repas">${legendHtml}</div></details>`;
