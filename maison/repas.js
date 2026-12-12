@@ -3578,8 +3578,14 @@ document.addEventListener("submit", async e => {
 });
 /* Reprise d’app : app.js (visibility + mzScheduleCarnetRemoteSync) — pas de carnetRefresh en doublon ici. */
 // start loading the carnet early, so Repas opens quickly
-if (mzCarnetEmbedAllowed()) carnetBoot();
-else setTimeout(() => { if (mzCarnetEmbedAllowed()) carnetBoot(); }, 400);
+// Démarrage du Carnet caché après le premier affichage (deux images), pas pendant le chargement des scripts de Maisonnée.
+function mzCarnetBootSoon() {
+  const go = () => { try { if (mzCarnetEmbedAllowed()) carnetBoot(); else setTimeout(() => { if (mzCarnetEmbedAllowed()) carnetBoot(); }, 400); } catch (_) {} };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(go, 60)));
+  else setTimeout(go, 150);
+}
+window.mzCarnetBootSoon = mzCarnetBootSoon;
+mzCarnetBootSoon();
 if (view === "repas") render();
 
 // Sélecteur compact des portions : même donnée et même calcul que les anciens boutons.

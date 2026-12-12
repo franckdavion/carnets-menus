@@ -2221,7 +2221,8 @@ async function mzEnterCloudBody() {
   try { await loadCloud(hid); } catch (e) { console.warn(e); toast("Synchro en attente (réseau ?)"); }
   listen(hid); screen = "app"; render(); geoTick(); mzStartShopPoll(); mzStartMsgPoll(); mzLoadNoticePrefs();
   mzWakeDomotique();
-  if (typeof carnetBoot === "function") try { carnetBoot(); } catch (_) {}
+  // le Carnet caché démarre juste après le premier affichage : l'écran d'accueil n'attend plus ses ~25 scripts
+  if (typeof mzCarnetBootSoon === "function") mzCarnetBootSoon();
   if (typeof mzCarnetRetryShopAfterAuthBridge === "function" && typeof CK !== "undefined" && CK.ready && !CK.shopSynced && CK.shopSyncErr) {
     mzCarnetRetryShopAfterAuthBridge().catch(() => {});
   }
