@@ -342,9 +342,9 @@
     if (lastGps) {
       const load = window.L ? Promise.resolve() : new Promise((ok, ko) => {
         if (!document.querySelector('link[href*="leaflet"]')) {
-          const c = document.createElement("link"); c.rel = "stylesheet"; c.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"; document.head.appendChild(c);
+          const c = document.createElement("link"); c.rel = "stylesheet"; c.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"; c.integrity = "sha256-tXCrvaljxgtN5LT/Syb5Mm9T+yzPFGH98JVcoJT7JTk="; c.crossOrigin = "anonymous"; document.head.appendChild(c);
         }
-        const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"; s.onload = ok; s.onerror = ko; document.head.appendChild(s);
+        const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"; s.integrity = "sha256-XJrs/DDkVkUZ29zdzFOkGCJ9zHVo5hnpdi3c7HYJ7Uc="; s.crossOrigin = "anonymous"; s.onload = ok; s.onerror = ko; document.head.appendChild(s);
       });
       load.then(() => requestAnimationFrame(() => {
         const el = document.getElementById("petOsm");

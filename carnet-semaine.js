@@ -7,7 +7,7 @@ function render(){
     $("#v-"+v).hidden=view!==v;$("#footCopy").hidden=view==="set";
     $("#t-"+v).setAttribute("aria-selected",view===v);
   }
-  applyPacks();refreshThumbs();if(view==="wine")renderWines();{const uf=$("#useFirst");if(uf)uf.innerHTML=useFirstHtml();}if(view==="rec")renderProps();
+  if(typeof applyPacks==="function")applyPacks();refreshThumbs();if(view==="wine")renderWines();{const uf=$("#useFirst");if(uf)uf.innerHTML=useFirstHtml();}if(view==="rec")renderProps();
   {const f=$("#frForm"),to=view==="rec"?$("#frSlotRec"):view==="menu"?$("#v-menu"):null;if(to&&f.parentNode!==to)to.appendChild(f);} // "Qu'est-ce que je fais avec…" lives on Aujourd'hui and Recettes
   const ids=filledSlots();
   $("#b-menu").textContent=ids.length||""; $("#b-menu").hidden=!ids.length;
