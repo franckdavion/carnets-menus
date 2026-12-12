@@ -820,3 +820,43 @@ html,body{overflow-x:hidden;}
 #v-rec #recList.rec-gallery .card:not(:has(>.detail)) .card-btns .add{display:none}
 #v-rec #recList.rec-gallery .card:not(:has(>.detail)) .card-btns .star{width:36px;height:36px;border-radius:18px;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:20px;display:flex;align-items:center;justify-content:center}
 #v-rec #recList.rec-gallery .card:not(:has(>.detail)) .card-btns .star.on{color:#ffc224}
+
+/* Courses : liste claire (à prendre / au panier / plus) */
+.tk-head{border-bottom:0;padding-bottom:0}
+.tk-head .sum{display:flex;align-items:baseline;justify-content:space-between;gap:10px;width:100%;font-family:inherit}
+.tk-head .sum b{font-size:22px;color:var(--ink)}.tk-head .sum span{font-size:13px;color:var(--muted);text-align:right}
+#shopDays .dchips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}#shopDays .dchip{flex:none}
+details.shop-plan,details.s2-cart,details.s2-plus{border:1px solid var(--line);border-radius:14px;margin:12px 0;background:var(--surface)}
+details.shop-plan>summary,details.s2-cart>summary,details.s2-plus>summary{list-style:none;cursor:pointer;padding:13px 15px;font-weight:700;display:flex;justify-content:space-between;align-items:center;min-height:48px;box-sizing:border-box}
+details.shop-plan>summary::-webkit-details-marker,details.s2-cart>summary::-webkit-details-marker,details.s2-plus>summary::-webkit-details-marker{display:none}
+details.shop-plan>summary::after,details.s2-cart>summary::after,details.s2-plus>summary::after{content:"›";font-size:22px;color:var(--muted);transition:transform .2s}
+details[open].shop-plan>summary::after,details[open].s2-cart>summary::after,details[open].s2-plus>summary::after{transform:rotate(90deg)}
+details.shop-plan>summary small,details.s2-cart>summary small,details.s2-plus>summary small{font-weight:400;color:var(--muted);margin-left:6px;flex:1}
+details.shop-plan>*:not(summary),details.s2-cart>*:not(summary){margin-left:12px;margin-right:12px}
+details.s2-plus>*:not(summary){margin-left:0;margin-right:0}
+.s2-it{display:grid;grid-template-columns:34px 30px 1fr auto;gap:10px;align-items:start;padding:11px 12px;margin:7px 0;border:1px solid var(--line);border-radius:14px;background:var(--surface)}
+.s2-tick{width:30px;height:30px;border-radius:50%;border:2px solid var(--accent);background:transparent;color:var(--accent-ink);font-weight:800;font-size:16px;line-height:1;padding:0;cursor:pointer;align-self:center}
+.s2-it.done .s2-tick{background:var(--accent)}
+.s2-it .ing-slot{align-self:center}
+.s2-nm{min-width:0}.s2-nm b{display:block;font-weight:700;overflow-wrap:anywhere}
+.s2-it.done .s2-nm b{text-decoration:line-through;color:var(--muted)}
+.s2-nm small{display:block;font-size:12.5px;color:var(--muted);margin-top:2px}
+.s2-q{font-weight:700;white-space:nowrap;align-self:center;text-align:right;max-width:110px;white-space:normal}
+.s2-acts{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:12.5px}.s2-acts .link,.s2-acts .drive{font-size:12.5px}
+.s2-del{color:var(--danger)}
+.s2-det{margin-top:6px}.s2-det summary{cursor:pointer;font-size:12.5px;color:var(--accent);font-weight:600}
+.s2-line{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:6px 0;border-top:1px dashed var(--line);font-size:12.5px}.s2-line>span{flex:1 1 100%;color:var(--muted)}
+.s2-hint{font-size:12.5px;color:var(--muted);text-align:center;margin:6px 0 12px}
+.s2-empty{padding:14px 2px;color:var(--muted)}
+.s2-finish{width:100%;padding:15px;font-size:16px;margin:14px 0 4px}
+.s2-finish:disabled{opacity:.45}
+.s2-rows{border-top:1px solid var(--line)}
+.s2-row{display:flex;justify-content:space-between;align-items:center;width:100%;padding:14px 15px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:15px;cursor:pointer;text-align:left}
+.s2-rows .s2-row:first-child{border-top:0}.s2-row.danger{color:var(--danger)}
+details.s2-plus .shop-clear{padding:0;justify-content:stretch;display:block}
+details.s2-plus .shop-clear>span{display:block;padding:12px 15px}
+details.s2-plus #tripList>details{margin:0;border:0;border-top:1px solid var(--line);border-radius:0}
+details.s2-plus #tripList>details>summary{padding:14px 15px;font-weight:400}
+.tk-head .sum b{white-space:nowrap;flex:none}
+.s2-acts .drive,.s2-line .drive{color:var(--accent);font-weight:600;text-decoration:none;font-size:12.5px}
+.ticket::after{display:none}

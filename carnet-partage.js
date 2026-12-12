@@ -538,6 +538,8 @@ document.addEventListener("click",e=>{
   else if(a==="openStore"){finishAsk=false;renderStore();$("#storeSheet").hidden=false;$("#storeSheet .sheet-in").scrollTop=0;}
   else if(a==="closeStore"){$("#storeSheet").hidden=true;}
   else if(a==="storeAlertClear"){if(typeof cm96ClearAlert==="function")cm96ClearAlert();}
+  else if(a==="shopTickMany"){shopTickMany(String(b.dataset.ks||"").split(",").filter(Boolean).map(decodeURIComponent));}
+  else if(a==="shopFinish"){finishAsk=true;renderStore();$("#storeSheet").hidden=false;$("#storeEnd").scrollIntoView({block:"end"});}
   else if(a==="storeTick"){if(typeof markShopEdit==="function")markShopEdit();const s=b.dataset.s;
     if(s.startsWith("k:")){const k=s.slice(2);const was=!!menu.checked[k];if(was){delete menu.checked[k];if(menu.checkedQty)delete menu.checkedQty[k];}else{menu.checked[k]=true;(menu.checkedQty||(menu.checkedQty={}))[k]=(shopping(true).find(i=>i.key===k)||{}).q||0;}if(typeof touchMenuMapKey==="function")touchMenuMapKey("checked",k,!was);}
     else if(cmCoursesWriteLocalExtras()){const x=(menu.extras||[])[Number(s.slice(2))];if(x)x.done=!x.done;}

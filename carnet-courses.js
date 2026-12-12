@@ -7,33 +7,60 @@ function renderShop(items,extras,ids){
   const all=shopDates(), sel=visibleShopDates(), selK=sel.map(x=>x.key);
   const meals=sel.reduce((a,x)=>a+x.locked,0), unlocked=sel.reduce((a,x)=>a+x.n-x.locked,0);
   $("#shopDays").innerHTML=all.length?`<span class="label">Courses pour</span><div class="dchips">${all.map(x=>{const on=selK.includes(x.key);return`<span class="dchip${on?" on":""}"><button type="button" data-act="shopDay" data-d="${x.key}" aria-pressed="${on}">${on?"✓ "+esc(dayShort(x)):esc(dayShort(x))+` · ${x.n} repas`}</button></span>`;}).join("")}</div>
-    <div class="row" style="gap:14px"><button type="button" class="link" data-act="shopDaysAll">Tous les jours</button><button type="button" class="link" data-act="shopDaysNone">Aucun</button></div>${shopPlanHtml(sel)}`
+    <div class="row" style="gap:14px"><button type="button" class="link" data-act="shopDaysAll">Tous les jours</button><button type="button" class="link" data-act="shopDaysNone">Aucun</button></div><details class="shop-plan"><summary>Repas pris en compte <small>· ${meals} repas</small></summary>${shopPlanHtml(sel)}</details>`
     :`<span class="muted" style="font-size:13px">Aucun repas prévu dans les 3 prochaines semaines.</span>`;
   const range=sel.length?(sel.length===1?dayShort(sel[0]):`Du ${dayShort(sel[0])} au ${dayShort(sel[sel.length-1])}`):"Aucun jour choisi";
-  $("#shopSum").textContent=`${range} · `+(meals?`${meals} repas dans les courses · `:"")+`${items.length+extras.length} article${items.length+extras.length>1?"s":""}`;
+  const todoN=items.filter(i=>!menu.checked[i.key]).length+extras.filter(x=>!(x&&x.done)).length, cartN=items.length+extras.length-todoN;
+  $("#shopSum").innerHTML=`<b>${todoN} à prendre</b><span>${cartN} au panier${meals?` · ${meals} repas`:""} · ${esc(range)}</span>`;
   const el=$("#shopList");
   const xr=Object.entries(menu.shopExtra||{}).filter(([id])=>recipes[id]);
   const xrHtml=xr.length?`<div class="rayon"><h4>Recettes ajoutées hors menu</h4>${xr.map(([id,n])=>`<div class="xr-item"><button type="button" class="nm" data-act="viewRec" data-id="${esc(id)}">${esc(recipes[id].name)}${validatedUses(id).length?`<small class="muted" style="display:block;font-size:12px">déjà au menu validé : pas compté deux fois</small>`:""}</button><span class="q">${n} p. <button type="button" class="x" data-act="shopRm" data-id="${esc(id)}" aria-label="Retirer ${esc(recipes[id].name)}">✕</button></span></div>`).join("")}</div>`:"";
   const hint=false&&unlocked?`<div class="note" style="margin-top:12px">${unlocked} repas du menu ${unlocked>1?"ne sont pas verrouillés":"n'est pas verrouillé"} : verrouillez-${unlocked>1?"les":"le"} pour ajouter ${unlocked>1?"leurs":"ses"} ingrédients.</div>`:"";
   const hv=shopping(true).filter(isHave).sort((a,b)=>a.n.localeCompare(b.n,"fr"));
   const hvHtml=hv.length?`<details class="rayon"><summary class="muted" style="font-size:13px;cursor:pointer">Déjà à la maison (${hv.length}) · ingrédients masqués de la liste</summary>${hv.map(i=>`<div class="item" style="cursor:default"><span class="ing-slot">${IngredientEmoji.html(i.n)}</span><span class="nm muted">${esc(i.n)}</span><span class="q muted">${esc(fmt(i.q,i.u))}</span><button type="button" class="have" data-act="haveUndo" data-k="${esc(i.key)}">Remettre</button></div>`).join("")}<button type="button" class="link" data-act="haveReset" style="margin-top:6px">Tout remettre dans la liste</button></details>`:"";
-  if(!items.length&&!extras.length){el.innerHTML=hint+hvHtml+`<div class="muted" style="padding:16px 0">${sel.length?"Touchez un jour ci-dessus : ses repas et leurs ingrédients arrivent dans la liste.":"Choisissez ci-dessus les jours pour lesquels vous faites les courses."}</div>`;return;}
+  if(!items.length&&!extras.length){el.innerHTML=hint+hvHtml+`<div class="muted" style="padding:16px 0">${sel.length?"Touchez un jour ci-dessus : ses repas et leurs ingrédients arrivent dans la liste.":"Choisissez ci-dessus les jours pour lesquels vous faites les courses."}</div>`;$("#shopCart").innerHTML="";const fb0=$("#shopFinishBtn");if(fb0){fb0.disabled=true;fb0.textContent="Courses terminées";}
+    $("#shopClearBox").innerHTML=shopClearAsk?`<span>Vider toute la liste ?</span><button type="button" class="btn danger" data-act="shopClearYes">Oui, vider</button><button type="button" class="btn ghost" data-act="shopClearNo">Non</button>`:`<button type="button" class="s2-row danger" data-act="shopClear">Vider la liste <span>›</span></button>`;return;}
   const aisleOf=i=>typeof shopResolveAisle==="function"?shopResolveAisle(i.n,i.r):(RAYONS.includes(i.r)?i.r:"Divers");
-  const groups=RAYONS.map(ry=>({ry,its:items.filter(i=>aisleOf(i)===ry).sort((a,b)=>a.n.localeCompare(b.n,"fr"))})).filter(g=>g.its.length);
-  const drive=(n,ref)=>!curDrive()?"":`<a class="drive" href="${driveUrl(n)}" target="_blank" rel="noopener" data-act="driveGo" data-ref="${esc(ref)}" aria-label="Chercher ${esc(n)} sur ${esc((curDrive()||{n:""}).n)}">Drive ↗</a>`;
-  const cartBtn=ref=>`<button type="button" class="have on" data-act="cartUndo" data-ref="${esc(ref)}" aria-label="Retirer du panier">Au panier ✓</button>`;
-  let h=groups.map(g=>`<div class="rayon"><div class="rayon-h"><h4>${esc(g.ry)}</h4><button type="button" class="link" data-act="haveRayon" data-r="${esc(g.ry)}">J'ai tout ce rayon</button></div>${g.its.map(i=>
-{const inCart=!!menu.checked[i.key];return`<div class="item${inCart?" done":""}" style="cursor:default"><span class="ing-slot">${IngredientEmoji.html(i.n)}</span>
-      <span class="nm">${esc(i.n)} ${inCart?"":drive(i.n,"k:"+i.key)}${i.from.length?`<span class="from">Pour : ${esc(typeof shopFromJoin==="function"?shopFromJoin(i.from):i.from.join(" · "))}</span>`:""}</span><span class="q">${esc(fmt(i.q,i.u))}</span>${inCart?cartBtn("k:"+i.key):`<button type="button" class="have" data-act="haveIt" data-k="${esc(i.key)}" aria-label="J'ai déjà ${esc(i.n)}">J'ai déjà</button>`}<button type="button" class="x it-del" data-act="shopDel" data-k="${esc(i.key)}" aria-label="Effacer ${esc(i.n)} de la liste">✕</button></div>`;}).join("")}</div>`).join("");
-
   const extraAisle=x=>typeof shopResolveAisle==="function"?shopResolveAisle(x.t,"Divers"):"Divers";
-  if(extras.length){
-    const byRy=RAYONS.map(ry=>({ry,its:extras.map((x,ix)=>({x,ix})).filter(p=>extraAisle(p.x)===ry)})).filter(g=>g.its.length);
-    h+=byRy.map(g=>`<div class="rayon"><h4>${esc(g.ry)}</h4>${g.its.map(({x,ix})=>`<div class="item${x.done?" done":""}" style="cursor:default"><span class="ing-slot">${IngredientEmoji.html(x.t)}</span>
-      <span class="nm">${esc(x.t)} ${x.done?"":drive(x.t,"x:"+ix)}</span><span></span>${x.done?cartBtn("x:"+ix):`<button type="button" class="x" data-act="rmX" data-i="${ix}" aria-label="Retirer ${esc(x.t)}">✕</button>`}</div>`).join("")}</div>`).join("");
-  }
-  const clr=`<div class="shop-clear">${shopClearAsk?`<span>Vider toute la liste ? Les repas restent au menu, à rajouter aux courses.</span><button type="button" class="btn danger" data-act="shopClearYes">Oui, vider</button><button type="button" class="btn ghost" data-act="shopClearNo">Non</button>`:`<button type="button" class="btn ghost" data-act="shopClear">🗑️ Vider la liste</button>`}</div>`;
-  el.innerHTML=hint+clr+xrHtml+h+hvHtml;
+  const drive=(n,ref)=>!curDrive()?"":`<a class="drive" href="${driveUrl(n)}" target="_blank" rel="noopener" data-act="driveGo" data-ref="${esc(ref)}" aria-label="Chercher ${esc(n)} sur ${esc((curDrive()||{n:""}).n)}">Drive ↗</a>`;
+  const fold=t=>String(t).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ").trim();
+  const fromOf=l=>{const f=[];l.forEach(i=>i.from.forEach(x=>{if(f.indexOf(x)<0)f.push(x);}));return f.length?esc(typeof shopFromJoin==="function"?shopFromJoin(f):f.join(" · ")):"";};
+  /* une ligne par produit et par rayon : les quantités s'additionnent, le détail reste accessible */
+  const groupRows=its=>{const m=new Map();its.forEach(i=>{const k=aisleOf(i)+"|"+fold(i.n);if(!m.has(k))m.set(k,[]);m.get(k).push(i);});return [...m.values()].sort((a,b)=>a[0].n.localeCompare(b[0].n,"fr"));};
+  const tickAttrs=(keys,on)=>keys.length===1?`data-act="storeTick" data-s="k:${esc(keys[0])}"`:`data-act="shopTickMany" data-ks="${esc(keys.map(encodeURIComponent).join(","))}"`;
+  const lineRow=(i,inCart)=>`<div class="s2-line"><span>${esc(fmt(i.q,i.u))}${i.from.length?` · ${esc(typeof shopFromJoin==="function"?shopFromJoin(i.from):i.from.join(" · "))}`:""}</span>${inCart?"":`${drive(i.n,"k:"+i.key)}<button type="button" class="link" data-act="haveIt" data-k="${esc(i.key)}">J'ai déjà</button>`}<button type="button" class="link s2-del" data-act="shopDel" data-k="${esc(i.key)}" aria-label="Effacer ${esc(i.n)} de la liste">Retirer</button></div>`;
+  const groupHtml=(l,inCart)=>{
+    const keys=l.map(i=>i.key),q=l.map(i=>fmt(i.q,i.u)).filter(Boolean).join(" + "),from=fromOf(l),n=l[0].n;
+    const detail=l.length>1?`<details class="s2-det"><summary>${l.length} lignes · détail</summary>${l.map(i=>lineRow(i,inCart)).join("")}</details>`
+      :`<div class="s2-acts">${inCart?"":drive(n,"k:"+keys[0])}${inCart?"":`<button type="button" class="link" data-act="haveIt" data-k="${esc(keys[0])}">J'ai déjà</button>`}<button type="button" class="link s2-del" data-act="shopDel" data-k="${esc(keys[0])}" aria-label="Effacer ${esc(n)} de la liste">Retirer</button></div>`;
+    return `<div class="s2-it${inCart?" done":""}"><button type="button" class="s2-tick" ${tickAttrs(keys,inCart)} aria-pressed="${inCart}" aria-label="${inCart?"Remettre dans ce qu'il reste à prendre":"Mettre au panier"} : ${esc(n)}">${inCart?"✓":""}</button><span class="ing-slot">${IngredientEmoji.html(n)}</span><div class="s2-nm"><b>${esc(n)}</b>${from?`<small>Pour : ${from}</small>`:""}${detail}</div><span class="s2-q">${esc(q)}</span></div>`;
+  };
+  const extraHtml=({x,ix},inCart)=>`<div class="s2-it${inCart?" done":""}"><button type="button" class="s2-tick" data-act="storeTick" data-s="x:${ix}" aria-pressed="${inCart}" aria-label="${inCart?"Remettre à prendre":"Mettre au panier"} : ${esc(x.t)}">${inCart?"✓":""}</button><span class="ing-slot">${IngredientEmoji.html(x.t)}</span><div class="s2-nm"><b>${esc(x.t)}</b><small>Ajout manuel</small>${inCart?"":`<div class="s2-acts"><button type="button" class="link s2-del" data-act="rmX" data-i="${ix}" aria-label="Retirer ${esc(x.t)}">Retirer</button></div>`}</div><span class="s2-q"></span></div>`;
+  const todoItems=items.filter(i=>!menu.checked[i.key]),cartItems=items.filter(i=>menu.checked[i.key]);
+  const exAll=extras.map((x,ix)=>({x,ix})),todoEx=exAll.filter(p=>!p.x.done),cartEx=exAll.filter(p=>p.x.done);
+  const section=(its,exs,inCart)=>RAYONS.map(ry=>{
+    const g=groupRows(its.filter(i=>aisleOf(i)===ry)),e=exs.filter(p=>extraAisle(p.x)===ry);
+    if(!g.length&&!e.length)return"";
+    return`<div class="rayon"><div class="rayon-h"><h4>${esc(ry)}</h4>${inCart||!g.length?"":`<button type="button" class="link" data-act="haveRayon" data-r="${esc(ry)}">J'ai tout ce rayon</button>`}</div>${g.map(l=>groupHtml(l,inCart)).join("")}${e.map(p=>extraHtml(p,inCart)).join("")}</div>`;}).join("");
+  const todoHtml=section(todoItems,todoEx,false);
+  el.innerHTML=hint+xrHtml+(todoHtml||`<div class="s2-empty">${items.length+extras.length?"Tout est au panier. Il reste à toucher « Courses terminées » en bas.":""}</div>`)+hvHtml;
+  const cartTotal=cartItems.length+cartEx.length;
+  $("#shopCart").innerHTML=cartTotal?`<details class="s2-cart"><summary>Au panier <small>· ${cartTotal} article${cartTotal>1?"s":""}</small></summary>${section(cartItems,cartEx,true)}<p class="s2-hint">Touchez le rond pour remettre un article à prendre.</p></details>`:"";
+  const fb=$("#shopFinishBtn");if(fb){fb.disabled=!cartTotal;fb.textContent=cartTotal?`Courses terminées (${cartTotal} au panier)`:"Courses terminées";}
+  $("#shopClearBox").innerHTML=shopClearAsk?`<span>Vider toute la liste ? Les repas restent au menu, à rajouter aux courses.</span><button type="button" class="btn danger" data-act="shopClearYes">Oui, vider</button><button type="button" class="btn ghost" data-act="shopClearNo">Non</button>`:`<button type="button" class="s2-row danger" data-act="shopClear">Vider la liste <span>›</span></button>`;
+  const pd=$("#shopPlus");if(pd&&shopClearAsk)pd.open=true;
+}
+
+/* coche d'un coup toutes les lignes d'un même produit (carottes 800 g + carottes 10) */
+function shopTickMany(keys){
+  if(typeof markShopEdit==="function")markShopEdit();
+  const allOn=keys.every(k=>menu.checked[k]);
+  keys.forEach(k=>{
+    if(allOn){delete menu.checked[k];if(menu.checkedQty)delete menu.checkedQty[k];}
+    else if(!menu.checked[k]){menu.checked[k]=true;(menu.checkedQty||(menu.checkedQty={}))[k]=(shopping(true).find(i=>i.key===k)||{}).q||0;}
+    if(typeof touchMenuMapKey==="function")touchMenuMapKey("checked",k,!allOn);
+  });
+  render();renderStore();saveMenu(300);
 }
 
 /* ---------- store mode: big checkboxes, ticked items drop into the cart ---------- */
