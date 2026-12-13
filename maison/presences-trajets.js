@@ -216,13 +216,38 @@ function ptGoogleCommune(value){
   const m=String(value||"").trim().match(/^([^,]+),\s*(\d{5})\s+([^,]+?)(?:,\s*(?:France|FR))?\s*$/i);
   return m&&PRTR.norm(m[1])===PRTR.norm(m[3])?{name:m[3].trim(),postcode:m[2]}:null;
 }
-async function ptGeo(address) {
-  const commune=ptGoogleCommune(address);
-  const q=commune?commune.name:String(address||"").trim();
-  if(q.length<2)throw new Error("Renseignez une commune ou une adresse.");
+// Délai maximal pour un service externe : sans cela, « Calcul en cours… » pouvait rester affiché sans fin.
+async function ptFetch(url,opts,ms){
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||12000);
+  try{return await fetch(url,{...(opts||{}),signal:c.signal});}
+  catch(e){throw new Error(e&&e.name==="AbortError"?"Le service de recherche d'adresse ne répond pas. Réessayez dans un instant.":"Le service de recherche d'adresse est injoignable (réseau).");}
+  finally{clearTimeout(t);}
+}
+// Google Agenda donne souvent « CHU Amiens-Picardie⏎1 rond-point du Professeur Christian Cabrol, 80054 Amiens, France ».
+// Le service d'adresses refuse ce texte tel quel : on essaie ensuite la rue sans le nom du lieu, sans le numéro,
+// puis la commune seule (estimation, et le lieu retenu est affiché).
+function ptGeoCandidates(raw){
+  const parts=String(raw||"").split(/[\n\r;,]+/).map(x=>x.replace(/\s+/g," ").trim()).filter(x=>x&&!/^(france|fr)$/i.test(x));
+  const out=[],add=x=>{x=String(x||"").replace(/\s+/g," ").trim();if(x.length>=2&&!out.includes(x))out.push(x);};
+  add(parts.join(" "));
+  const noPc=x=>x.replace(/\b\d{5}\b/g," ").replace(/\s+/g," ").trim();
+  const streetRx=/\b(?:rue|avenue|av\.?|boulevard|bd\.?|route|chemin|impasse|all[ée]e|place|quai|square|rond[- ]?point|cours|zone|za|zi|lotissement|r[ée]sidence)\b/i;
+  const si=parts.findIndex(x=>streetRx.test(x));
+  if(si>=0){
+    const city=noPc(parts.slice(si+1).join(" "))||noPc(parts[parts.length-1]);
+    const street=parts[si].replace(/^\d+\s*(?:bis|ter)?\s+/i,"").trim();
+    add(street+" "+city);
+    add(parts[si]+" "+city);
+  }
+  const last=parts.length>1?noPc(parts[parts.length-1]):"";
+  if(last)add(last);
+  if(parts.length&&!last)add(noPc(parts[0]));
+  return out;
+}
+async function ptGeoOne(q,commune){
   const url="https://data.geopf.fr/geocodage/search?index=address&q="+encodeURIComponent(q)+
     (commune?"&postcode="+encodeURIComponent(commune.postcode):"")+"&limit=5";
-  const r=await fetch(url,{cache:"no-store"});
+  const r=await ptFetch(url,{cache:"no-store"});
   if(!r.ok)throw new Error("Le service de recherche d'adresse est momentanément indisponible.");
   const j=await r.json(), features=(j.features||[]).filter(f=>Array.isArray(f.geometry?.coordinates)&&f.geometry.coordinates.length===2);
   // Pour une commune, privilégier le localisant administratif s'il est proposé.
@@ -231,9 +256,24 @@ async function ptGeo(address) {
   const matches=commune?features.filter(x=>PRTR.norm(x.properties?.city||x.properties?.name||"")===PRTR.norm(commune.name)||
     (x.properties?.type==="municipality"&&PRTR.norm(x.properties?.label||"").includes(PRTR.norm(commune.name)))):features;
   const f=byCommune?(matches.find(x=>x.properties?.type==="municipality")||matches[0]):matches[0];
-  if(!f)throw new Error("Lieu introuvable. Indiquez la commune ou une adresse précise.");
-  if(f.properties?.score!=null&&Number(f.properties.score)<0.45)throw new Error("Adresse trop imprécise : complétez-la.");
+  if(!f)return null;
+  if(f.properties?.score!=null&&Number(f.properties.score)<0.45)return {weak:true};
   return {lon:+f.geometry.coordinates[0],lat:+f.geometry.coordinates[1],label:f.properties?.label||q};
+}
+async function ptGeo(address) {
+  const commune=ptGoogleCommune(address);
+  const q=commune?commune.name:String(address||"").trim();
+  if(q.length<2)throw new Error("Renseignez une commune ou une adresse.");
+  const tries=commune?[q]:ptGeoCandidates(q);
+  if(!tries.length)throw new Error("Renseignez une commune ou une adresse.");
+  let weak=false;
+  for(const t of tries){
+    const res=await ptGeoOne(t,commune);
+    if(res&&res.weak){weak=true;continue;}
+    if(res)return res;
+  }
+  if(weak)throw new Error("Adresse trop imprécise : complétez-la.");
+  throw new Error("Lieu introuvable. Indiquez la commune ou une adresse précise.");
 }
 async function ptSavePlace(form) {
   const fd=new FormData(form), id=sheetCtx?.ptPlace, returnTrip=sheetCtx?.ptReturnTrip||"";
@@ -366,11 +406,11 @@ function ptTripForm(ev,presetDestinationId=""){
     '<p class="muted small">Le motif exclu s’applique aux rendez-vous de tous les enfants. Les trajets déjà confirmés ne changent pas.</p></div>'+
     '<form data-form="ptTrip">'+
     '<label class="field"><span class="label">Départ (domicile par défaut)</span><select class="input" name="origin">'+ptOptions(home?.id||"other")+'</select></label>'+
-    '<label class="field"><span class="label">Autre départ, si sélectionné</span><input class="input" name="origin_text" placeholder="Adresse de départ"></label>'+
+    '<label class="field"><span class="label">Adresse de départ à saisir</span><input class="input" name="origin_text" placeholder="Commune ou adresse (ex. Amiens)" autocomplete="off"></label>'+
     '<label class="field"><span class="label">Destination</span><select class="input" name="destination">'+
     (ev.location?'<option value="google"'+(!dst?' selected':'')+'>Adresse du rendez-vous Google</option>':"")+
     ptOptions(dst?.id||(!ev.location?"other":"google"))+'</select></label>'+
-    '<label class="field"><span class="label">Autre destination, si sélectionnée</span><input class="input" name="destination_text" placeholder="Adresse du lieu"></label>'+
+    '<label class="field"><span class="label">Adresse de destination à saisir</span><input class="input" name="destination_text" placeholder="Commune ou adresse (ex. Amiens)" autocomplete="off"></label>'+
     (dst?'<p class="muted small">Lieu favori : '+ptEsc(dst.label)+'. Inutile de saisir une adresse dans Google.</p>':
       ev.location?'<p class="muted small">Commune ou lieu fourni par Google Agenda : '+ptEsc(ev.location)+'. Une fois le trajet confirmé, il sera ajouté automatiquement à vos lieux habituels (vous pourrez le modifier ou le supprimer).</p>':
       '<p class="muted small">Choisissez une commune ou un lieu favori, sans obligation de renseigner une rue.</p>')+
@@ -382,7 +422,7 @@ function ptTripForm(ev,presetDestinationId=""){
     [['four','Deux allers-retours (déposer puis rechercher)'],['round','Un aller-retour'],['one','Aller simple'],['custom','Retour à une autre adresse']].map(([value,label])=>'<option value="'+value+'"'+(ev.mode===value?' selected':'')+'>'+label+'</option>').join("")+
     '</select></label>'+
     '<label class="field"><span class="label">Lieu de retour (uniquement pour le mode personnalisé)</span><select class="input" name="return_to">'+ptOptions(home?.id||"other")+'</select></label>'+
-    '<label class="field"><span class="label">Autre adresse de retour, si sélectionnée</span><input class="input" name="return_text" placeholder="Adresse du retour"></label>'+
+    '<label class="field"><span class="label">Adresse de retour à saisir</span><input class="input" name="return_text" placeholder="Commune ou adresse (ex. Amiens)" autocomplete="off"></label>'+
     groupHtml+
     '<div class="pr-note">Les trajets scolaires ne sont jamais proposés. Les kilomètres restent une estimation tant que vous ne les avez pas validés.</div>'+
     '<div id="ptDistance" class="pr-note">Aucune distance calculée.</div>'+
@@ -539,7 +579,7 @@ async function ptRoute(a,b){
       profile:"car",optimization:"fastest",distanceUnit:"kilometer"
     });
     try {
-      const response=await fetch(url+"?"+params,{cache:"no-store",headers:{Accept:"application/json"}});
+      const response=await ptFetch(url+"?"+params,{cache:"no-store",headers:{Accept:"application/json"}},20000);
       if(!response.ok){
         let detail="";
         try{
@@ -1070,7 +1110,15 @@ document.addEventListener("change",e=>{
     ptRenderSelectionNow();
   }
   const trip=e.target.closest('form[data-form="ptTrip"]');
-  if(trip){PT.calculated=null;ptUpdateTripFields(trip);}
+  if(trip){PT.calculated=null;ptUpdateTripFields(trip);
+    // « Autre adresse » choisie : montrer tout de suite la case à remplir (elle apparaissait sous la barre du bas).
+    const map={origin:"origin_text",destination:"destination_text",return_to:"return_text"};
+    const target=map[e.target.name];
+    if(target&&e.target.value==="other"){
+      const inp=trip.querySelector('[name="'+target+'"]');
+      if(inp){setTimeout(()=>{try{inp.scrollIntoView({block:"center",behavior:"smooth"});inp.focus({preventScroll:true});}catch(_){}},60);}
+    }
+  }
 });
 document.addEventListener("input",e=>{
   if(e.target.matches("[data-pt-geo]")){
