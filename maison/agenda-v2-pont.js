@@ -37,15 +37,23 @@
   }
   window.addEventListener("resize", place);
 
-  const originalAgenda = VIEWS.agenda;
-  VIEWS.agenda = function () {
-    if (on()) return '<div style="min-height:60vh"></div>';
-    return originalAgenda.apply(this, arguments) +
-      '<button type="button" class="linkbtn mz-v2-switch" data-mz-v2="on">Essayer le nouvel agenda</button>';
-  };
-
-  const prevAfter = afterRender;
-  afterRender = function () { prevAfter.apply(this, arguments); sync(); };
+  let installed = false;
+  function install() {
+    if (installed) return;
+    installed = true;
+    const originalAgenda = VIEWS.agenda;
+    VIEWS.agenda = function () {
+      if (on()) return '<div style="min-height:60vh"></div>';
+      return originalAgenda.apply(this, arguments) +
+        '<button type="button" class="linkbtn mz-v2-switch" data-mz-v2="on">Essayer le nouvel agenda</button>';
+    };
+    const prevAfter = afterRender;
+    afterRender = function () { prevAfter.apply(this, arguments); sync(); };
+    if (view === "agenda") render();
+  }
+  // modules.js installe sa recherche d'agenda après le chargement : on se place après elle.
+  if (document.readyState === "complete") setTimeout(install, 0);
+  else window.addEventListener("load", () => setTimeout(install, 0));
 
   document.addEventListener("click", function (e) {
     const b = e.target.closest("[data-mz-v2]");
