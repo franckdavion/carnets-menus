@@ -797,6 +797,8 @@ input, textarea, select { color-scheme: dark; }
 body.embed .mz-top, body.embed .mz-pill, body.embed .demo-badge { display: none !important; }
 body.embed #header { padding-top: 8px; }
 body.embed .header-title, body.embed .hbtn[title^="Diagnostic"] { display: none !important; }
+body.embed:not(.v2-ready) #app { visibility: hidden; }
+body.embed:not(.v2-ready)::before { content: 'Chargement de l\'agenda…'; position: fixed; top: 40%; left: 0; right: 0; text-align: center; color: var(--muted); font-size: 15px; }
 body.embed #legacy-btn { display: inline-flex !important; }
 body.embed #app { padding-bottom: 92px; }
 body.embed .mz-fab { bottom: 98px; }
@@ -3401,6 +3403,7 @@ document.addEventListener('click', e => {
 
       // Afficher les données Supabase
       document.getElementById('sb-auth-overlay').style.display = 'none';
+      document.body.classList.add('v2-ready');
       const badge = document.querySelector('.demo-badge');
       if (badge) badge.textContent = '🔒 Données réelles · Lecture seule';
       renderCurrentView();
@@ -3432,14 +3435,18 @@ document.addEventListener('click', e => {
     const { data: { session } } = await sb.auth.getSession();
     if (session) {
       // Session existante — charger les données directement
-      document.getElementById('sb-auth-overlay').style.display = 'flex';
-      document.getElementById('sb-auth-loading').style.display = 'block';
+      // Intégré dans Maisonnée : pas d'écran de connexion à l'ouverture, les données arrivent d'elles-mêmes.
+      if (new URLSearchParams(location.search).get('embed') !== '1') {
+        document.getElementById('sb-auth-overlay').style.display = 'flex';
+        document.getElementById('sb-auth-loading').style.display = 'block';
+      }
       await sbLoadData();
     } else {
       document.getElementById('sb-auth-overlay').style.display = 'flex';
     }
   }
 
+  setTimeout(() => document.body.classList.add('v2-ready'), 7000);
   // ═══ Phase 2/3 : écriture dans Google Agenda + Google Tasks ═══════════════
   // Hors intégration : désactivée par défaut sur chaque appareil. Intégrée à Maisonnée (?embed=1) : active.
   const EMBED = new URLSearchParams(location.search).get('embed') === '1';
