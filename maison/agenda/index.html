@@ -2311,15 +2311,8 @@ function eConfirmDeleteCat() {
   ES.deletingCatId=null; dbSave(); renderEditorBody();
 }
 
-function renderEditorBody() {
-  const t = ES.type, isEv = t==='event', isRdv = t==='rdv', isTask = t==='task';
-  const fmtDate = iso => new Date(iso+'T12:00').toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'});
-  const REPEAT_OPTS = ['Jamais','Chaque jour','Chaque semaine','Chaque 2 semaines','Chaque mois','Chaque année'];
-  const TRAVEL_OPTS = ['Aucun','5 min','10 min','15 min','30 min','45 min','1 h','1 h 30'];
-  const TZ_OPTS = ['Europe/Paris','Europe/London','America/New_York','America/Chicago','America/Los_Angeles','Asia/Tokyo'];
-  const CAL_OPTS = ['Agenda Famille','Agenda Franck','Agenda Marie','Agenda Léa'];
-  const REM_PRESETS = ["Au moment","5 min avant","15 min avant","30 min avant","1 heure avant","2 heures avant","La veille à 18h","1 jour avant","2 jours avant","1 semaine avant"];
-  const EV_ICON_GROUPS = [
+// Bibliothèque d'icônes (au niveau global : utilisée par le formulaire d'écriture et par smartIcon)
+const EV_ICON_GROUPS = [
   ['Général', [['📅','agenda date rdv'],['🎉','fete party'],['⭐','important favori'],['🎯','objectif'],['📌','epingle'],['📝','note'],['📋','liste'],['💡','idee'],['⏰','reveil heure'],['🔔','rappel alarme'],['🎁','cadeau'],['💰','argent'],['🔒','prive']]],
   ['Santé', [['🩺','medecin docteur'],['🏥','hopital clinique chu urgences'],['🦷','dentiste dent'],['👁️','ophtalmo yeux lunettes'],['💊','pharmacie medicament'],['🩹','kine osteo soin'],['🧑‍⚕️','infirmier'],['🗣️','orthophoniste orthophonie'],['🧠','psy psychologue'],['💉','vaccin prise de sang'],['🩻','radio'],['🚑','urgence ambulance'],['✂️','coiffeur coiffure']]],
   ['Famille', [['👨‍👩‍👧','famille'],['👨‍👦','papa pere dv visite'],['👩‍👦','maman mere'],['👶','bebe naissance'],['🧒','enfant'],['👵','mamie grand-mere'],['👴','papi grand-pere'],['🤝','rencontre'],['🫂','calin retrouvailles'],['🧳','arrivee depart valise sejour'],['🛬','arrivee'],['🛫','depart'],['🏠','maison domicile'],['🛏️','nuit dodo'],['🎂','anniversaire'],['🎄','noel'],['🐣','paques'],['💍','mariage'],['⛪','eglise messe bapteme']]],
@@ -2333,6 +2326,16 @@ function renderEditorBody() {
 ];
 const EV_ICONS = EV_ICON_GROUPS.flatMap(g=>g[1].map(x=>x[0]));
 window.EV_ICON_GROUPS = EV_ICON_GROUPS;
+
+function renderEditorBody() {
+  const t = ES.type, isEv = t==='event', isRdv = t==='rdv', isTask = t==='task';
+  const fmtDate = iso => new Date(iso+'T12:00').toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'});
+  const REPEAT_OPTS = ['Jamais','Chaque jour','Chaque semaine','Chaque 2 semaines','Chaque mois','Chaque année'];
+  const TRAVEL_OPTS = ['Aucun','5 min','10 min','15 min','30 min','45 min','1 h','1 h 30'];
+  const TZ_OPTS = ['Europe/Paris','Europe/London','America/New_York','America/Chicago','America/Los_Angeles','Asia/Tokyo'];
+  const CAL_OPTS = ['Agenda Famille','Agenda Franck','Agenda Marie','Agenda Léa'];
+  const REM_PRESETS = ["Au moment","5 min avant","15 min avant","30 min avant","1 heure avant","2 heures avant","La veille à 18h","1 jour avant","2 jours avant","1 semaine avant"];
+
   const EV_COLORS = ['#4C8DF6','#F65C5C','#34C768','#F6A82C','#9B6CF6','#1ABCD5','#F65C9B','#A87C4F'];
 
   const newCatFormHtml = () => `<div class="newcat-form open" style="width:100%">
