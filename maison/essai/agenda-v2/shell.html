@@ -3443,7 +3443,7 @@ document.addEventListener('click', e => {
   // ═══ Phase 2/3 : écriture dans Google Agenda + Google Tasks ═══════════════
   // Hors intégration : désactivée par défaut sur chaque appareil. Intégrée à Maisonnée (?embed=1) : active.
   const EMBED = new URLSearchParams(location.search).get('embed') === '1';
-  if (EMBED) document.body.classList.add('embed');
+  if (EMBED) { document.body.classList.add('embed'); document.documentElement.style.setProperty('--w2pad','96px'); }
   const W2 = { on: EMBED || (()=>{ try { return localStorage.getItem('v2_write')==='1'; } catch(_) { return false; } })(), item: null, icon: '' };
   const w2e = s => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const w2Cals = () => (window.G.list||[]).filter(c => c.accessRole==='owner' || c.accessRole==='writer');
@@ -3459,7 +3459,7 @@ document.addEventListener('click', e => {
       el.addEventListener('click', e => { if (e.target === el) w2Close(); });
       document.body.appendChild(el);
     }
-    el.innerHTML = '<div style="width:100%;max-width:560px;max-height:92vh;overflow:auto;background:var(--surface);color:var(--ink);border-radius:22px 22px 0 0;padding:18px 18px calc(22px + env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,0,0,.45)">' + html + '</div>';
+    el.innerHTML = '<div style="width:100%;max-width:560px;max-height:92vh;overflow:auto;background:var(--surface);color:var(--ink);border-radius:22px 22px 0 0;padding:18px 18px calc(22px + env(safe-area-inset-bottom) + var(--w2pad,0px));box-shadow:0 -10px 40px rgba(0,0,0,.45)">' + html + '</div>';
     el.style.display = 'flex';
   }
   function w2Close() { const el = document.getElementById('w2-sheet'); if (el) el.style.display = 'none'; }
