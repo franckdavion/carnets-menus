@@ -796,6 +796,7 @@ input, textarea, select { color-scheme: dark; }
 /* Intégré dans Maisonnée (iframe ?embed=1) : l'application fournit déjà l'en-tête et la navigation */
 body.embed .mz-top, body.embed .mz-pill, body.embed .demo-badge { display: none !important; }
 body.embed #header { padding-top: 8px; }
+body.embed .header-title, body.embed .hbtn[title^="Diagnostic"] { display: none !important; }
 body.embed #legacy-btn { display: inline-flex !important; }
 body.embed #app { padding-bottom: 92px; }
 body.embed .mz-fab { bottom: 98px; }
@@ -3685,6 +3686,10 @@ document.addEventListener('click', e => {
   const untilBefore = (day, allday) => { const d = addDays(day, -1); return allday ? d.replace(/-/g,'') : new Date(d+'T23:59:59').toISOString().replace(/[-:]/g,'').replace(/\.\d+/,''); };
   const ruleWithUntil = (rec, until) => (rec||[]).map(l => /^RRULE:/i.test(l) ? 'RRULE:' + l.slice(6).split(';').filter(p => !/^(UNTIL|COUNT)=/i.test(p)).concat(['UNTIL='+until]).join(';') : l);
 
+  const cleanPatch = (b, it, allday) => { for (const k of ['start','end']) if (b[k]) for (const f of Object.keys(b[k])) if (b[k][f] === null) delete b[k][f]; if (b.extendedProperties && !b.extendedProperties.private.v2icon) b.extendedProperties.private.v2icon = null;
+    const wasAllday = !(it.gs && it.gs.dateTime);
+    if (wasAllday !== allday) for (const k of ['start','end']) b[k][allday ? 'dateTime' : 'date'] = null;
+    return b; };
   async function w2Save() {
     const it = W2.item, v = id => document.getElementById(id);
     const err = m => { v('w2-err').textContent = m; };
@@ -3720,14 +3725,14 @@ document.addEventListener('click', e => {
         try { localStorage.setItem('v2_lastcal', cal); } catch(_) {}
       } else if (scope === 'one') {
         setTimes(body, sd, ed);
-        await w2Api('PATCH', evPath(it.cal, it.id), body);
+        await w2Api('PATCH', evPath(it.cal, it.id), cleanPatch(body, it, allday));
       } else {
         const master = await w2Api('GET', evPath(it.cal, it.rid));
         const m0 = w2Day(master.start), origDay = w2Day(it.gs) || it.day;
         if (scope === 'all' || origDay <= m0) {
           if (sd !== origDay) throw new Error('Pour toute la série, ne change pas la date de début : change plutôt l\'heure, le titre, le lieu… ou choisis « Cette occurrence seulement ».');
           setTimes(body, m0, addDays(m0, diffDays(sd, ed)));
-          await w2Api('PATCH', evPath(it.cal, it.rid), body);
+          await w2Api('PATCH', evPath(it.cal, it.rid), cleanPatch(body, it, allday));
         } else {
           // « cette occurrence et les suivantes » : on coupe la série la veille et on crée la suite avec les nouvelles valeurs
           const rrule = (master.recurrence||[]).find(l => /^RRULE:/i.test(l));
