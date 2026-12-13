@@ -3267,7 +3267,7 @@ document.addEventListener('click', e => {
     }
   }
 
-  window.gFetch = async () => { await gFetchImpl(); await gtFetch(); };
+  window.gFetch = async () => { try { await gFetchImpl(); await gtFetch(); } finally { document.body.classList.add('v2-ready'); } };
 
   async function sbLoginImpl() {
     const btn = document.getElementById('sb-auth-btn');
@@ -3403,7 +3403,6 @@ document.addEventListener('click', e => {
 
       // Afficher les données Supabase
       document.getElementById('sb-auth-overlay').style.display = 'none';
-      document.body.classList.add('v2-ready');
       const badge = document.querySelector('.demo-badge');
       if (badge) badge.textContent = '🔒 Données réelles · Lecture seule';
       renderCurrentView();
