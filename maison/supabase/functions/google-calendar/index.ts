@@ -178,7 +178,7 @@ Deno.serve(async req => {
       const ret = homeFromOrigin(req.headers.get("Origin") || "");
       const payload = b64(new TextEncoder().encode(JSON.stringify({ uid: user.id, exp: Date.now() + 10 * 60e3, nonce: crypto.randomUUID(), ret })));
       const state = payload + "." + await sign(payload);
-      const params = new URLSearchParams({ client_id: clientId, redirect_uri: callback, response_type: "code", access_type: "offline", prompt: "consent", scope: "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events", include_granted_scopes: "true", state });
+      const params = new URLSearchParams({ client_id: clientId, redirect_uri: callback, response_type: "code", access_type: "offline", prompt: "consent", scope: "https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/tasks", include_granted_scopes: "true", state });
       return json(req, { url: "https://accounts.google.com/o/oauth2/v2/auth?" + params });
     }
     if (action === "token" && req.method === "GET") {
