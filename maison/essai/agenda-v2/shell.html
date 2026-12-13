@@ -792,7 +792,15 @@ input, textarea, select { color-scheme: dark; }
 .mz-pill button.active { color: var(--accent); background: var(--accent-soft); }
 .mz-pill button:active { opacity: .8; }
 
+
+/* Intégré dans Maisonnée (iframe ?embed=1) : l'application fournit déjà l'en-tête et la navigation */
+body.embed .mz-top, body.embed .mz-pill, body.embed .demo-badge { display: none !important; }
+body.embed #header { padding-top: 8px; }
+body.embed #legacy-btn { display: inline-flex !important; }
+body.embed #app { padding-bottom: 92px; }
+body.embed .mz-fab { bottom: 98px; }
 </style>
+
 <!-- Supabase JS — Phase 1 lecture seule -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 </head>
@@ -844,6 +852,7 @@ input, textarea, select { color-scheme: dark; }
         <button class="hbtn txt" onclick="goToday()" title="Aujourd'hui" id="today-btn">Aujourd'hui</button>
         <button class="hbtn txt" id="cal-select-btn" onclick="openCalSheet()" title="Sélectionner les calendriers" style="position:relative">Agendas<span id="cal-select-dot" style="display:none;position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--accent)"></span></button>
         <button class="hbtn" onclick="toggleDiagPanel()" title="Diagnostic sources" style="font-size:14px">🩺</button>
+        <button class="hbtn txt" id="legacy-btn" style="display:none" onclick="try{parent.postMessage({mzV2:'legacy'},location.origin)}catch(e){}" title="Revenir à l'ancien agenda">Ancien</button>
       </div>
     </div>
     <div class="view-tabs">
@@ -1036,6 +1045,14 @@ function gEvToV2(g) {
   };
 }
 
+// Tâches Google (Google Tasks) : mêmes données que Maisonnée, affichées comme des tâches V2.
+window.GT = { enabled: (()=>{ try { return localStorage.getItem('mz_gtasks_enabled')==='true'; } catch(_) { return false; } })(), lists: [], items: [], at: 0, error: '' };
+function gtToV2(t) {
+  return { id:'gt_'+t.listId+'~'+t.id, type:'task', date:t.day, allday:true, title:t.title||'(Sans titre)', cat:'travail',
+    members:[], state:t.done?'done':'todo', notes:t.notes||'', _source:'gtask', icon:'✅', lieu:'' };
+}
+function gtEvsOn(iso) { return (window.GT && window.GT.enabled) ? window.GT.items.filter(t=>t.day===iso).map(gtToV2) : []; }
+
 // État Google Calendar — même structure que modules.js G
 window.G = {
   ev: { at: 0, items: [] },
@@ -1153,10 +1170,10 @@ function shortDay(iso) {
 function eventsOnDay(iso) {
   const sbEvs = EVENTS.filter(e=>e.date===iso);
   const G = window.G;
-  if (!G||!G.ev||!G.ev.items||!G.ev.items.length) return sbEvs;
+  if (!G||!G.ev||!G.ev.items||!G.ev.items.length) return [...sbEvs, ...gtEvsOn(iso)];
   const gcals = G.cals;
   const gEvs = G.ev.items.filter(e=>e.day===iso&&(!gcals||gcals.includes(e.cal))).map(gEvToV2);
-  return [...sbEvs, ...gEvs];
+  return [...sbEvs, ...gEvs, ...gtEvsOn(iso)];
 }
 
 const LIST_CHUNK = 30;
@@ -1197,6 +1214,9 @@ function buildEventIndex(fromIso, toIso) {
         (idx[g.day] = idx[g.day] || []).push(gEvToV2(g));
       }
     }
+  }
+  for (const t of (window.GT && window.GT.items || [])) {
+    if (t.day >= fromIso && t.day <= toIso) (idx[t.day] = idx[t.day] || []).push(gtToV2(t));
   }
   return idx;
 }
@@ -3202,6 +3222,7 @@ document.addEventListener('click', e => {
               gs: e.start||null, ge: e.end||null,
               rec: !!e.recurringEventId, rem: e.reminders||null,
               icon: (e.extendedProperties&&e.extendedProperties.private&&e.extendedProperties.private.v2icon)||'',
+              rid: e.recurringEventId||'',
             };
             if (e.start && e.start.date) {
               const startD = e.start.date;
@@ -3243,7 +3264,7 @@ document.addEventListener('click', e => {
     }
   }
 
-  window.gFetch = gFetchImpl;
+  window.gFetch = async () => { await gFetchImpl(); await gtFetch(); };
 
   async function sbLoginImpl() {
     const btn = document.getElementById('sb-auth-btn');
@@ -3386,7 +3407,7 @@ document.addEventListener('click', e => {
       toast('Données Maisonnée chargées (' + sbCount + ' événements) · Chargement Google…');
 
       // Lancer Google Calendar en parallèle
-      gFetchImpl();
+      window.gFetch();
 
     } catch(err) {
       console.error('[Phase1] sbLoadData error', err);
@@ -3418,13 +3439,16 @@ document.addEventListener('click', e => {
     }
   }
 
-  // ═══ Phase 2 : écriture dans Google Agenda ═══════════════════════════════
-  // Désactivée par défaut sur chaque appareil ; rien n'est écrit sans appui sur « Enregistrer » / « Supprimer ».
-  const W2 = { on: (()=>{ try { return localStorage.getItem('v2_write')==='1'; } catch(_) { return false; } })(), item: null };
+  // ═══ Phase 2/3 : écriture dans Google Agenda + Google Tasks ═══════════════
+  // Hors intégration : désactivée par défaut sur chaque appareil. Intégrée à Maisonnée (?embed=1) : active.
+  const EMBED = new URLSearchParams(location.search).get('embed') === '1';
+  if (EMBED) document.body.classList.add('embed');
+  const W2 = { on: EMBED || (()=>{ try { return localStorage.getItem('v2_write')==='1'; } catch(_) { return false; } })(), item: null, icon: '' };
   const w2e = s => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const w2Cals = () => (window.G.list||[]).filter(c => c.accessRole==='owner' || c.accessRole==='writer');
   const w2CalName = id => ((window.G.list||[]).find(c=>c.id===id)||{}).name || id;
   const w2Find = id => (window.G.ev&&window.G.ev.items||[]).find(i => 'g_'+i.id+'_'+i.day === id);
+  const w2Day = o => o ? (o.date || (o.dateTime && o.dateTime.slice(0,10)) || '') : '';
 
   function w2Sheet(html) {
     let el = document.getElementById('w2-sheet');
@@ -3441,14 +3465,14 @@ document.addEventListener('click', e => {
   const w2Btn = (label, act, kind) => '<button type="button" onclick="'+act+'" style="flex:1;min-height:46px;border-radius:14px;border:'+(kind==='primary'?'none':'1px solid var(--line)')+';background:'+(kind==='primary'?'var(--accent)':kind==='danger'?'rgba(230,70,70,.16)':'var(--soft)')+';color:'+(kind==='danger'?'#ff8d8d':'var(--ink)')+';font-size:15px;font-weight:700;cursor:pointer">'+label+'</button>';
   const w2Field = (label, inner) => '<label style="display:block;margin:12px 0 0"><span style="display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:5px">'+label+'</span>'+inner+'</label>';
   const w2In = 'width:100%;box-sizing:border-box;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--soft);color:var(--ink);font-size:15px';
+  const w2Badge = () => { const b = document.querySelector('.demo-badge'); if (b) b.textContent = W2.on ? '✏️ Écriture activée · Google Agenda' : '🔒 Données réelles · Lecture seule'; };
 
   function w2SetWrite(on) {
     W2.on = !!on; try { localStorage.setItem('v2_write', on ? '1' : '0'); } catch(_) {}
-    const badge = document.querySelector('.demo-badge'); if (badge) badge.textContent = on ? '✏️ Écriture activée · Google Agenda' : '🔒 Données réelles · Lecture seule';
-    w2Close(); if (on) toast('Écriture activée sur cet appareil.');
+    w2Badge(); w2Close(); if (on) toast('Écriture activée sur cet appareil.');
   }
   window.w2SetWrite = w2SetWrite; window.w2Close = w2Close;
-  if (W2.on) setTimeout(() => { const b = document.querySelector('.demo-badge'); if (b) b.textContent = '✏️ Écriture activée · Google Agenda'; }, 800);
+  if (W2.on) setTimeout(w2Badge, 800);
 
   function w2AskEnable() {
     w2Sheet('<div style="font-size:18px;font-weight:800">Écriture désactivée</div>'+
@@ -3456,38 +3480,132 @@ document.addEventListener('click', e => {
       '<div style="display:flex;gap:10px;margin-top:14px">'+w2Btn('Annuler','w2Close()')+w2Btn('Activer l\'écriture','w2SetWrite(true)','primary')+'</div>');
   }
 
+  // ═══ Google Tasks ═══
+  const GT = window.GT;
+  const gtDay = t => t && t.due ? String(t.due).slice(0,10) : '';
+  async function gtApi(path, method, payload) {
+    const tok = await gEnsure(); if (!tok) throw new Error('Google non connecté sur cet appareil.');
+    const res = await fetch('https://tasks.googleapis.com/tasks/v1/' + path, {
+      method: method || 'GET', headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' },
+      body: payload === undefined ? undefined : JSON.stringify(payload)
+    });
+    if (res.status === 204) return null;
+    if (res.status === 403) throw new Error('Google Tasks n\'est pas autorisé : reconnecte Google depuis Maisonnée (Ma famille).');
+    if (!res.ok) throw new Error('Google Tasks : erreur ' + res.status);
+    return res.json();
+  }
+  async function gtFetch() {
+    if (!GT.enabled) return;
+    try {
+      const lists = []; let page = '';
+      do { const part = await gtApi('users/@me/lists?maxResults=100' + (page ? '&pageToken=' + encodeURIComponent(page) : ''));
+        lists.push(...(part.items||[])); page = part.nextPageToken || ''; } while (page && lists.length < 200);
+      const items = [];
+      for (const list of lists) {
+        let next = '', n = 0;
+        do { const part = await gtApi('lists/' + encodeURIComponent(list.id) + '/tasks?maxResults=100&showCompleted=true&showHidden=false&showDeleted=false' + (next ? '&pageToken=' + encodeURIComponent(next) : ''));
+          for (const t of (part.items||[])) if (gtDay(t)) items.push({ id: t.id, listId: list.id, listName: list.title, title: t.title||'', notes: t.notes||'', day: gtDay(t), done: t.status === 'completed' });
+          next = part.nextPageToken || ''; } while (next && ++n < 10);
+      }
+      GT.lists = lists; GT.items = items; GT.error = ''; GT.at = Date.now();
+    } catch (e) { GT.error = e.message || String(e); console.warn('[GT]', e); }
+    renderCurrentView(); if (typeof renderDiagPanel === 'function') renderDiagPanel();
+  }
+  const gtFind = id => { const m = /^gt_(.+?)~(.+)$/.exec(id||''); return m ? GT.items.find(t => t.listId === m[1] && t.id === m[2]) : null; };
+  const gtId = t => 'gt_' + t.listId + '~' + t.id;
+
+  function w2TaskDetail(id) {
+    const t = gtFind(id); if (!t) return;
+    w2Sheet('<div style="display:flex;gap:12px;align-items:center"><span style="font-size:28px">'+(t.done?'✅':'⬜')+'</span><div style="font-size:19px;font-weight:800;flex:1;'+(t.done?'text-decoration:line-through;opacity:.7':'')+'">'+w2e(t.title)+'</div></div>'+
+      '<div style="margin:10px 0;font-size:14.5px">📅 '+w2e(fmtDateShort(t.day))+'</div>'+
+      '<div style="margin:6px 0;font-size:14.5px">🗂️ Google Tasks · '+w2e(t.listName)+'</div>'+
+      (t.notes?'<div style="margin:8px 0;font-size:14.5px;overflow-wrap:anywhere">📝 '+w2e(t.notes).replace(/\n/g,'<br>')+'</div>':'')+
+      '<div style="display:flex;gap:10px;margin-top:16px">'+w2Btn(t.done?'Réactiver':'Terminer','w2TaskToggle(\''+id+'\')','primary')+w2Btn('Modifier','w2TaskOpen(\''+id+'\')')+'</div>'+
+      '<div style="display:flex;gap:10px;margin-top:10px">'+w2Btn('Supprimer','w2TaskDelete(\''+id+'\')','danger')+w2Btn('Fermer','w2Close()')+'</div>');
+  }
+  async function w2TaskToggle(id) {
+    const t = gtFind(id); if (!t) return;
+    try {
+      await gtApi('lists/' + encodeURIComponent(t.listId) + '/tasks/' + encodeURIComponent(t.id), 'PATCH', t.done ? { status: 'needsAction', completed: null } : { status: 'completed' });
+      w2Close(); toast(t.done ? 'Tâche réactivée ✓' : 'Tâche terminée ✓'); await gtFetch();
+    } catch (e) { toast(e.message || String(e)); }
+  }
+  function w2TaskOpen(id) {
+    if (!GT.enabled) {
+      w2Sheet('<div style="font-size:18px;font-weight:800">Google Tasks non activé</div><p style="color:var(--muted);font-size:14.5px;line-height:1.5">Active les tâches Google pour les voir et en créer ici (les mêmes que dans Maisonnée).</p>'+
+        '<div style="display:flex;gap:10px;margin-top:14px">'+w2Btn('Annuler','w2Close()')+w2Btn('Activer','w2TaskEnable()','primary')+'</div>'); return;
+    }
+    if (!W2.on) { w2AskEnable(); return; }
+    const t = id ? gtFind(id) : null; W2.task = t;
+    w2Sheet('<div style="font-size:19px;font-weight:800">'+(t?'Modifier la tâche':'Nouvelle tâche Google')+'</div>'+
+      w2Field('Titre','<input id="w2t-title" style="'+w2In+'" value="'+w2e(t?t.title:'')+'" placeholder="Ex. Appeler le médecin">')+
+      (t ? '' : w2Field('Liste','<select id="w2t-list" style="'+w2In+'">'+GT.lists.map(l=>'<option value="'+w2e(l.id)+'">'+w2e(l.title)+'</option>').join('')+'</select>'))+
+      w2Field('Date','<input id="w2t-day" type="date" style="'+w2In+'" value="'+(t?t.day:today())+'">')+
+      w2Field('Notes','<textarea id="w2t-notes" rows="3" style="'+w2In+'">'+w2e(t?t.notes:'')+'</textarea>')+
+      '<p style="color:var(--muted);font-size:12.5px">Google Tasks ne garde que la date et les notes (pas d\'heure ni de rappel).</p>'+
+      '<div id="w2t-err" style="color:#ff8d8d;font-size:13.5px;margin-top:6px"></div>'+
+      '<div style="display:flex;gap:10px;margin-top:14px">'+w2Btn('Annuler','w2Close()')+w2Btn(t?'Enregistrer':'Créer','w2TaskSave()','primary')+'</div>');
+  }
+  function w2TaskEnable() { GT.enabled = true; try { localStorage.setItem('mz_gtasks_enabled','true'); } catch(_) {} w2Close(); toast('Google Tasks activé.'); gtFetch().then(() => w2TaskOpen(null)); }
+  async function w2TaskSave() {
+    const t = W2.task, v = id => document.getElementById(id), err = m => { v('w2t-err').textContent = m; };
+    const title = v('w2t-title').value.trim(); if (!title) return err('Le titre est obligatoire.');
+    const day = v('w2t-day').value; if (!day) return err('Indiquez la date.');
+    const payload = { title, notes: v('w2t-notes').value.trim(), due: day + 'T12:00:00.000Z' };
+    try {
+      if (t) await gtApi('lists/' + encodeURIComponent(t.listId) + '/tasks/' + encodeURIComponent(t.id), 'PATCH', payload);
+      else { const list = v('w2t-list').value; if (!list) return err('Choisissez une liste.'); await gtApi('lists/' + encodeURIComponent(list) + '/tasks', 'POST', payload); }
+      w2Close(); toast(t ? 'Tâche modifiée ✓' : 'Tâche créée ✓'); await gtFetch();
+    } catch (e) { err(e.message || String(e)); }
+  }
+  async function w2TaskDelete(id) {
+    const t = gtFind(id); if (!t) return;
+    if (!confirm('Supprimer la tâche « ' + t.title + ' » de Google Tasks ?')) return;
+    try { await gtApi('lists/' + encodeURIComponent(t.listId) + '/tasks/' + encodeURIComponent(t.id), 'DELETE'); w2Close(); toast('Tâche supprimée ✓'); await gtFetch(); }
+    catch (e) { toast(e.message || String(e)); }
+  }
+  Object.assign(window, { w2TaskToggle, w2TaskOpen, w2TaskEnable, w2TaskSave, w2TaskDelete, gtFetch });
+
   // ── Détail d'un événement Google ──
   const prevOpenDetail = window.openDetail;
   window.openDetail = function(id) {
+    if (typeof id === 'string' && id.startsWith('gt_')) { w2TaskDetail(id); return; }
     if (typeof id === 'string' && id.startsWith('g_')) {
       const it = w2Find(id); if (!it) return;
       const icon = it.icon || (typeof smartIcon === 'function' && smartIcon(it.title)) || '📅';
       const canEdit = !!(window.G.list||[]).find(c => c.id===it.cal && (c.accessRole==='owner'||c.accessRole==='writer'));
       const when = it.start_time ? (fmtDateShort(it.day)+' · '+it.start_time+(it.end_time?' – '+it.end_time:'')) : (fmtDateShort(it.day)+(it.n>1?' → '+fmtDateShort(it.endDay):'')+' · toute la journée');
-      const rows = [['📅', w2e(when)], it.place?['📍', w2e(it.place)]:null, ['🗂️', w2e(w2CalName(it.cal))], it.rec?['🔁','Événement récurrent : seule cette occurrence est modifiée ou supprimée']:null, it.desc?['📝', w2e(it.desc).replace(/\n/g,'<br>')]:null].filter(Boolean)
+      const rows = [['📅', w2e(when)], it.place?['📍', w2e(it.place)]:null, ['🗂️', w2e(w2CalName(it.cal))], it.rid?['🔁','Événement récurrent : tu choisis ensuite entre cette occurrence, les suivantes ou toute la série']:null, it.desc?['📝', w2e(it.desc).replace(/\n/g,'<br>')]:null].filter(Boolean)
         .map(r => '<div style="display:flex;gap:10px;margin:9px 0;font-size:14.5px"><span>'+r[0]+'</span><span style="flex:1;min-width:0;overflow-wrap:anywhere">'+r[1]+'</span></div>').join('');
       w2Sheet('<div style="display:flex;gap:12px;align-items:center"><span style="font-size:30px">'+icon+'</span><div style="font-size:19px;font-weight:800;flex:1">'+w2e(it.title)+'</div></div>'+rows+
         '<div style="display:flex;gap:10px;margin-top:16px">'+(it.link?'<a href="'+w2e(it.link)+'" target="_blank" rel="noopener" style="flex:1;min-height:46px;display:flex;align-items:center;justify-content:center;border-radius:14px;border:1px solid var(--line);background:var(--soft);color:var(--ink);text-decoration:none;font-weight:700;font-size:14.5px">Ouvrir dans Google</a>':'')+
         (canEdit ? w2Btn('Modifier','w2Open(\''+id+'\')','primary') : '')+'</div>'+
-        (canEdit ? '<div style="margin-top:10px">'+w2Btn('Supprimer','w2Delete(\''+id+'\')','danger')+'</div>' : '<p style="color:var(--muted);font-size:12.5px">Calendrier en lecture seule.</p>')+
+        (canEdit ? '<div style="margin-top:10px">'+w2Btn('Supprimer','w2DeleteAsk(\''+id+'\')','danger')+'</div>' : '<p style="color:var(--muted);font-size:12.5px">Calendrier en lecture seule.</p>')+
         '<div style="margin-top:10px">'+w2Btn('Fermer','w2Close()')+'</div>');
       return;
     }
     return prevOpenDetail.apply(this, arguments);
   };
 
-  // ── Création depuis le bouton « + » ──
+  // ── Bouton « + » ──
   const prevOpenEditor = window.openEditor;
   window.openEditor = function(type, editId) {
     document.getElementById('fab-menu')?.classList.remove('open');
     if (typeof mzHideOptions === 'function') mzHideOptions();
     if (editId) return prevOpenEditor.apply(this, arguments);
-    if (type === 'task') { toast('Les tâches restent dans Maisonnée (Tâches).'); return; }
+    if (type === 'task') { w2TaskOpen(null); return; }
     if (!W2.on) { w2AskEnable(); return; }
     w2Open(null);
   };
 
-  // ── Formulaire création / modification ──
+  // ── Formulaire événement ──
+  function w2RemSel(it) {
+    const r = it && it.rem;
+    const opts = [['default','Rappel par défaut du calendrier'],['none','Aucun rappel'],['0','À l\'heure de l\'événement'],['10','10 minutes avant'],['30','30 minutes avant'],['60','1 heure avant'],['1440','1 jour avant'],['360','La veille à 18 h (toute la journée)']];
+    let sel = it ? 'keep' : 'default';
+    if (it) opts.unshift(['keep','Garder les rappels actuels' + (r && !r.useDefault && r.overrides && r.overrides.length ? ' (' + r.overrides.map(o=>o.minutes+' min').join(', ') + ')' : '')]);
+    return '<select id="w2-rem" style="'+w2In+'">'+opts.map(o=>'<option value="'+o[0]+'"'+(o[0]===sel?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>';
+  }
   function w2Open(id) {
     if (!W2.on) { w2AskEnable(); return; }
     const it = id ? w2Find(id) : null;
@@ -3496,23 +3614,24 @@ document.addEventListener('click', e => {
     if (!cals.length) { toast('Aucun calendrier Google modifiable.'); return; }
     let lastCal = ''; try { lastCal = localStorage.getItem('v2_lastcal') || ''; } catch(_) {}
     const calId = it ? it.cal : (cals.find(c=>c.id===lastCal) || cals.find(c=>/famille/i.test(c.name)) || cals[0]).id;
-    // vraies dates de début/fin (un événement sur plusieurs jours est éclaté par jour dans la liste)
     const gs = it && it.gs, ge = it && it.ge;
     const allday = it ? !(gs && gs.dateTime) : false;
-    const sd = it ? (gs && gs.date) || (gs && gs.dateTime && gs.dateTime.slice(0,10)) || it.day : today();
-    let ed = it ? ((ge && ge.date) ? addDays(ge.date, -1) : (ge && ge.dateTime && ge.dateTime.slice(0,10)) || sd) : today();
+    const sd = it ? w2Day(gs) || it.day : today();
+    const ed = it ? ((ge && ge.date) ? addDays(ge.date, -1) : w2Day(ge) || sd) : today();
     const st = it && gs && gs.dateTime ? it.start_time || gs.dateTime.slice(11,16) : '09:00';
     const et = it && ge && ge.dateTime ? it.end_time || ge.dateTime.slice(11,16) : '10:00';
     W2.icon = it ? (it.icon || '') : '';
     const repOpts = [['','Aucune'],['DAILY','Chaque jour'],['WEEKLY','Chaque semaine'],['W2','Toutes les 2 semaines'],['MONTHLY','Chaque mois'],['YEARLY','Chaque année']];
-    w2Sheet('<div style="font-size:19px;font-weight:800">'+(it?'Modifier l\'événement':'Nouvel événement')+'</div>'+
-      (it && it.rec ? '<p style="color:#ffcf7a;font-size:13px;margin:6px 0 0">Événement récurrent : seule cette occurrence sera modifiée.</p>' : '')+
+    const scope = it && it.rid ? w2Field('Cette modification s\'applique à','<select id="w2-scope" style="'+w2In+'"><option value="one">Cette occurrence seulement</option><option value="following">Cette occurrence et les suivantes</option><option value="all">Toute la série</option></select>')+
+      '<p style="color:var(--muted);font-size:12.5px;margin:6px 0 0">« Toute la série » garde les dates : change le titre, l\'heure, le lieu, les notes ou l\'icône.</p>' : '';
+    w2Sheet('<div style="font-size:19px;font-weight:800">'+(it?'Modifier l\'événement':'Nouvel événement')+'</div>'+scope+
       w2Field('Titre','<input id="w2-title" style="'+w2In+'" value="'+w2e(it?it.title:'')+'" placeholder="Ex. Orthophoniste M">')+
       w2Field('Calendrier','<select id="w2-cal" style="'+w2In+'"'+(it?' disabled':'')+'>'+cals.map(c=>'<option value="'+w2e(c.id)+'"'+(c.id===calId?' selected':'')+'>'+w2e(c.name)+'</option>').join('')+'</select>')+
-      '<label style="display:flex;align-items:center;gap:10px;margin:14px 0 0;font-size:15px"><input id="w2-allday" type="checkbox" '+(allday?'checked':'')+' onchange="document.getElementById(\'w2-times\').style.display=this.checked?\'none\':\'flex\'"> Toute la journée</label>'+
+      '<label style="display:flex;align-items:center;gap:10px;margin:14px 0 0;font-size:15px"><input id="w2-allday" type="checkbox" '+(allday?'checked':'')+'> Toute la journée</label>'+
       '<div style="display:flex;gap:10px">'+w2Field('Début','<input id="w2-sd" type="date" style="'+w2In+'" value="'+sd+'">')+'<div id="w2-times" style="display:'+(allday?'none':'flex')+';gap:10px;flex:1">'+w2Field('Heure','<input id="w2-st" type="time" style="'+w2In+'" value="'+st+'">')+'</div></div>'+
       '<div style="display:flex;gap:10px">'+w2Field('Fin','<input id="w2-ed" type="date" style="'+w2In+'" value="'+ed+'">')+'<div style="flex:1;display:'+(allday?'none':'flex')+'" id="w2-times2">'+w2Field('Heure','<input id="w2-et" type="time" style="'+w2In+'" value="'+et+'">')+'</div></div>'+
       w2Field('Lieu','<input id="w2-place" style="'+w2In+'" value="'+w2e(it?it.place:'')+'" placeholder="Commune ou adresse">')+
+      w2Field('Rappel', w2RemSel(it))+
       w2Field('Notes','<textarea id="w2-desc" rows="3" style="'+w2In+'">'+w2e(it?it.desc:'')+'</textarea>')+
       (it ? '' : w2Field('Répétition','<select id="w2-rep" style="'+w2In+'">'+repOpts.map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('')+'</select>')+
         w2Field('Répéter jusqu\'au (facultatif)','<input id="w2-until" type="date" style="'+w2In+'">'))+
@@ -3520,8 +3639,10 @@ document.addEventListener('click', e => {
       '<div id="w2-icons"></div>'+
       '<div id="w2-err" style="color:#ff8d8d;font-size:13.5px;margin-top:10px"></div>'+
       '<div style="display:flex;gap:10px;margin-top:16px">'+w2Btn('Annuler','w2Close()')+w2Btn(it?'Enregistrer':'Créer','w2Save()','primary')+'</div>');
-    // le bloc d'heure de fin suit la case « Toute la journée »
-    document.getElementById('w2-allday').addEventListener('change', e => { document.getElementById('w2-times2').style.display = e.target.checked ? 'none' : 'flex'; });
+    document.getElementById('w2-allday').addEventListener('change', e => {
+      document.getElementById('w2-times').style.display = e.target.checked ? 'none' : 'flex';
+      document.getElementById('w2-times2').style.display = e.target.checked ? 'none' : 'flex';
+    });
   }
   window.w2Open = w2Open;
 
@@ -3559,6 +3680,10 @@ document.addEventListener('click', e => {
     }
     return j;
   }
+  const evPath = (cal, id) => 'calendars/' + encodeURIComponent(cal) + '/events' + (id ? '/' + encodeURIComponent(id) : '');
+  // Fin de récurrence « jusqu'au jour d-1 » au format attendu par Google selon le type d'événement.
+  const untilBefore = (day, allday) => { const d = addDays(day, -1); return allday ? d.replace(/-/g,'') : new Date(d+'T23:59:59').toISOString().replace(/[-:]/g,'').replace(/\.\d+/,''); };
+  const ruleWithUntil = (rec, until) => (rec||[]).map(l => /^RRULE:/i.test(l) ? 'RRULE:' + l.slice(6).split(';').filter(p => !/^(UNTIL|COUNT)=/i.test(p)).concat(['UNTIL='+until]).join(';') : l);
 
   async function w2Save() {
     const it = W2.item, v = id => document.getElementById(id);
@@ -3570,29 +3695,50 @@ document.addEventListener('click', e => {
     if (ed < sd) return err('La fin doit être après le début.');
     const st = v('w2-st').value || '09:00', et = v('w2-et').value || '10:00';
     if (!allday && ed === sd && et <= st) return err('L\'heure de fin doit être après le début.');
+    const scope = it && it.rid ? v('w2-scope').value : 'one';
+    const remSel = v('w2-rem').value;
     const body = { summary: title, location: v('w2-place').value.trim() || null, description: v('w2-desc').value.trim() || null,
       extendedProperties: { private: { v2icon: W2.icon || null } } };
-    if (allday) { body.start = { date: sd, dateTime: null, timeZone: null }; body.end = { date: addDays(ed, 1), dateTime: null, timeZone: null }; }
-    else { body.start = { dateTime: sd+'T'+st+':00', timeZone: 'Europe/Paris', date: null }; body.end = { dateTime: ed+'T'+et+':00', timeZone: 'Europe/Paris', date: null }; }
-    if (!it) {
-      const rep = v('w2-rep').value;
-      if (rep) {
-        const rule = rep === 'W2' ? 'FREQ=WEEKLY;INTERVAL=2' : 'FREQ=' + rep;
-        const until = v('w2-until').value;
-        let u = ''; if (until) u = allday ? ';UNTIL=' + until.replace(/-/g,'') : ';UNTIL=' + new Date(until+'T23:59:59').toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
-        body.recurrence = ['RRULE:' + rule + u];
-      }
-    }
+    if (remSel !== 'keep') body.reminders = remSel === 'default' ? { useDefault: true } : remSel === 'none' ? { useDefault: false, overrides: [] } : { useDefault: false, overrides: [{ method: 'popup', minutes: Number(remSel) }] };
+    const setTimes = (b, d1, d2) => {
+      if (allday) { b.start = { date: d1, dateTime: null, timeZone: null }; b.end = { date: addDays(d2, 1), dateTime: null, timeZone: null }; }
+      else { b.start = { dateTime: d1+'T'+st+':00', timeZone: 'Europe/Paris', date: null }; b.end = { dateTime: d2+'T'+et+':00', timeZone: 'Europe/Paris', date: null }; }
+    };
+    const clean = b => { for (const k of ['start','end']) if (b[k]) for (const f of Object.keys(b[k])) if (b[k][f] === null) delete b[k][f];
+      if (b.location === null) delete b.location; if (b.description === null) delete b.description; if (!W2.icon && b.extendedProperties) delete b.extendedProperties; return b; };
     const btn = document.querySelector('#w2-sheet button[onclick="w2Save()"]'); if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement…'; }
     try {
-      if (it) await w2Api('PATCH', 'calendars/' + encodeURIComponent(it.cal) + '/events/' + encodeURIComponent(it.id), body);
-      else {
-        // à la création : pas de champs nuls inutiles
-        for (const k of ['start','end']) for (const f of Object.keys(body[k])) if (body[k][f] === null) delete body[k][f];
-        if (body.location === null) delete body.location; if (body.description === null) delete body.description;
-        if (!W2.icon) delete body.extendedProperties;
-        await w2Api('POST', 'calendars/' + encodeURIComponent(cal) + '/events', body);
+      if (!it) {
+        setTimes(body, sd, ed);
+        const rep = v('w2-rep').value;
+        if (rep) {
+          const rule = rep === 'W2' ? 'FREQ=WEEKLY;INTERVAL=2' : 'FREQ=' + rep, until = v('w2-until').value;
+          let u = ''; if (until) u = allday ? ';UNTIL=' + until.replace(/-/g,'') : ';UNTIL=' + new Date(until+'T23:59:59').toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
+          body.recurrence = ['RRULE:' + rule + u];
+        }
+        await w2Api('POST', evPath(cal), clean(body));
         try { localStorage.setItem('v2_lastcal', cal); } catch(_) {}
+      } else if (scope === 'one') {
+        setTimes(body, sd, ed);
+        await w2Api('PATCH', evPath(it.cal, it.id), body);
+      } else {
+        const master = await w2Api('GET', evPath(it.cal, it.rid));
+        const m0 = w2Day(master.start), origDay = w2Day(it.gs) || it.day;
+        if (scope === 'all' || origDay <= m0) {
+          if (sd !== origDay) throw new Error('Pour toute la série, ne change pas la date de début : change plutôt l\'heure, le titre, le lieu… ou choisis « Cette occurrence seulement ».');
+          setTimes(body, m0, addDays(m0, diffDays(sd, ed)));
+          await w2Api('PATCH', evPath(it.cal, it.rid), body);
+        } else {
+          // « cette occurrence et les suivantes » : on coupe la série la veille et on crée la suite avec les nouvelles valeurs
+          const rrule = (master.recurrence||[]).find(l => /^RRULE:/i.test(l));
+          if (!rrule) throw new Error('Série non reconnue : choisis « Cette occurrence seulement ».');
+          if (/COUNT=/i.test(rrule)) throw new Error('Cette série a un nombre fixe de répétitions : modifie-la en entier (« Toute la série ») ou une occurrence à la fois.');
+          if (sd !== origDay) throw new Error('Pour « cette occurrence et les suivantes », ne change pas la date : change l\'heure, le titre, le lieu…');
+          const nb = Object.assign({}, body); setTimes(nb, sd, ed);
+          nb.recurrence = (master.recurrence||[]).filter(l => !/^EXDATE/i.test(l));
+          await w2Api('POST', evPath(it.cal), clean(nb));
+          await w2Api('PATCH', evPath(it.cal, it.rid), { recurrence: ruleWithUntil(master.recurrence, untilBefore(origDay, !(master.start && master.start.dateTime))) });
+        }
       }
       w2Close(); toast(it ? 'Modifié dans Google Agenda ✓' : 'Créé dans Google Agenda ✓');
       await window.gFetch();
@@ -3600,16 +3746,32 @@ document.addEventListener('click', e => {
   }
   window.w2Save = w2Save;
 
-  async function w2Delete(id) {
+  function w2DeleteAsk(id) {
     const it = w2Find(id); if (!it) return;
-    if (!confirm('Supprimer « ' + it.title + ' » de Google Agenda ?' + (it.rec ? '\n\nSeule cette occurrence est supprimée.' : '') + '\n\nCette action est visible partout (Maisonnée, téléphones).')) return;
+    if (!it.rid) { w2Delete(id, 'one'); return; }
+    w2Sheet('<div style="font-size:18px;font-weight:800">Supprimer « '+w2e(it.title)+' »</div><p style="color:var(--muted);font-size:14.5px">Cet événement se répète. Que supprimer ?</p>'+
+      '<div style="display:flex;flex-direction:column;gap:10px;margin-top:10px">'+w2Btn('Cette occurrence seulement','w2Delete(\''+id+'\',\'one\')','danger')+w2Btn('Cette occurrence et les suivantes','w2Delete(\''+id+'\',\'following\')','danger')+w2Btn('Toute la série','w2Delete(\''+id+'\',\'all\')','danger')+w2Btn('Annuler','w2Close()')+'</div>');
+  }
+  async function w2Delete(id, scope) {
+    const it = w2Find(id); if (!it) return;
+    const label = scope === 'all' ? 'TOUTE la série' : scope === 'following' ? 'cette occurrence et les suivantes' : 'cet événement';
+    if (!confirm('Supprimer « ' + it.title + ' » (' + label + ') de Google Agenda ?\n\nCette action est visible partout (Maisonnée, téléphones).')) return;
     try {
-      await w2Api('DELETE', 'calendars/' + encodeURIComponent(it.cal) + '/events/' + encodeURIComponent(it.id));
+      if (scope === 'one') await w2Api('DELETE', evPath(it.cal, it.id));
+      else {
+        const master = await w2Api('GET', evPath(it.cal, it.rid)), m0 = w2Day(master.start), origDay = w2Day(it.gs) || it.day;
+        if (scope === 'all' || origDay <= m0) await w2Api('DELETE', evPath(it.cal, it.rid));
+        else {
+          const rrule = (master.recurrence||[]).find(l => /^RRULE:/i.test(l));
+          if (!rrule || /COUNT=/i.test(rrule)) throw new Error('Série à nombre fixe de répétitions : supprime-la en entier ou une occurrence à la fois.');
+          await w2Api('PATCH', evPath(it.cal, it.rid), { recurrence: ruleWithUntil(master.recurrence, untilBefore(origDay, !(master.start && master.start.dateTime))) });
+        }
+      }
       w2Close(); toast('Supprimé de Google Agenda ✓');
       await window.gFetch();
     } catch (e) { toast(e.message || String(e)); }
   }
-  window.w2Delete = w2Delete;
+  Object.assign(window, { w2Delete, w2DeleteAsk });
 
   // Exposer sbLogin pour l'onclick HTML (remplace le stub défini dans le script principal)
   window.sbLogin = sbLoginImpl;
