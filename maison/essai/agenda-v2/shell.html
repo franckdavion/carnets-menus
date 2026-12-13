@@ -3686,7 +3686,7 @@ document.addEventListener('click', e => {
   const untilBefore = (day, allday) => { const d = addDays(day, -1); return allday ? d.replace(/-/g,'') : new Date(d+'T23:59:59').toISOString().replace(/[-:]/g,'').replace(/\.\d+/,''); };
   const ruleWithUntil = (rec, until) => (rec||[]).map(l => /^RRULE:/i.test(l) ? 'RRULE:' + l.slice(6).split(';').filter(p => !/^(UNTIL|COUNT)=/i.test(p)).concat(['UNTIL='+until]).join(';') : l);
 
-  const cleanPatch = (b, it, allday) => { for (const k of ['start','end']) if (b[k]) for (const f of Object.keys(b[k])) if (b[k][f] === null) delete b[k][f]; if (b.extendedProperties && !b.extendedProperties.private.v2icon) b.extendedProperties.private.v2icon = null;
+  const cleanPatch = (b, it, allday) => { for (const k of ['start','end']) if (b[k]) for (const f of Object.keys(b[k])) if (b[k][f] === null) delete b[k][f]; if (b.extendedProperties && !b.extendedProperties.private.v2icon) delete b.extendedProperties;
     const wasAllday = !(it.gs && it.gs.dateTime);
     if (wasAllday !== allday) for (const k of ['start','end']) b[k][allday ? 'dateTime' : 'date'] = null;
     return b; };
