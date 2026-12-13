@@ -375,6 +375,18 @@ function applyRemoteState(remote){
   else if(lm.shopHold) m.menu.shopHold=true;
   const bmTrips=base&&base.menu;
   m.menu.trips=Array.isArray((R0.menu||{}).trips)?(R0.menu||{}).trips.slice():[];
+  /* Une sortie « Courses terminées » faite ici et pas encore connue du serveur ne doit pas être effacée par une relecture :
+     on garde les sorties locales absentes du serveur ET de la dernière copie commune (= créées depuis). */
+  try{
+    if(base){
+      const rd=new Set(m.menu.trips.map(t=>t&&t.d)),bd=new Set(((base.menu||{}).trips||[]).map(t=>t&&t.d));
+      const add=(lm.trips||[]).filter(t=>t&&t.d&&!rd.has(t.d)&&!bd.has(t.d));
+      if(add.length){
+        m.menu.trips=[...add,...m.menu.trips].sort((a,b)=>String(b.d).localeCompare(String(a.d))).slice(0,20);
+        setTimeout(()=>{try{if(typeof cloudPush==="function")cloudPush();}catch(e){}},1500);
+      }
+    }
+  }catch(e){console.warn("trips",e);}
   if(!(typeof cmPreviewAbShopOnly==="function"&&cmPreviewAbShopOnly())){
     try{ if(typeof healMealsBoughtFromTrips==="function") healMealsBoughtFromTrips(m.menu, typeof recipes!=="undefined"?recipes:{}, ymd(new Date())); }catch(e){}
   }

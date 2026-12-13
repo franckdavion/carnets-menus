@@ -100,6 +100,52 @@ async function prApi(path) {
   try { return await gApi(path); }
   catch (e) { if (e.message === "expired" && await gEnsure()) return gApi(path); throw e; }
 }
+/* ---------- relais : création automatique depuis « Arrivée Prénom » ---------- */
+// Une arrivée récente ou à venir dont le prénom est inconnu crée l'enfant ; un enfant connu sans période ce jour-là reçoit une période de relais ouverte.
+// Ne touche jamais aux enfants permanents ni aux périodes existantes. Réglage : presence_settings.auto = false pour couper.
+const PR_AUTO_STOP = new Set(["rechercher", "chercher", "college", "ecole", "gare", "bus", "train", "avion", "matin", "soir", "midi", "depart", "arrivee", "relais", "retour", "rdv", "chez", "avec", "pour", "dans", "vers", "apres", "avant", "mercredi", "lundi", "mardi", "jeudi", "vendredi", "samedi", "dimanche"]);
+function prNamesAfterArrival(title) {
+  const T = String(title || "").split(/[\s,&+]+/).filter(Boolean);
+  const i = T.findIndex(w => ["arrivee", "arrive"].includes(PRC.norm(w)));
+  if (i < 0 || /\b(dep|depart)\b/.test(PRC.norm(title))) return [];
+  const out = []; let k = i + 1;
+  while (k < T.length && ["de", "d", "du", "la", "le", "chez", "a", "pour"].includes(PRC.norm(T[k])) && !out.length) k++;
+  for (; k < T.length; k++) {
+    const w = T[k], n = PRC.norm(w);
+    if (n === "et") continue;
+    if (!/^[A-ZÀ-ÖØ-Ý][a-zà-öø-ÿ'’-]{2,13}$/.test(w) || PR_AUTO_STOP.has(n)) break;
+    out.push(w);
+  }
+  return out;
+}
+async function prAutoRelais(fetched) {
+  if (prSet().auto === false || !PR.data) return;
+  const hid = S.hh.id, lim = PRC.dAdd(today(), -7), seen = new Map();
+  for (const f of fetched) for (const e of f.items) {
+    if (!e || e.status === "cancelled") continue;
+    const span = PRC.eventDays(e); if (!span || span.end < lim) continue;
+    for (const nm of prNamesAfterArrival(e.summary)) { const k = PRC.norm(nm); if (!seen.has(k) || span.start < seen.get(k).day) seen.set(k, { name: nm, day: span.start }); }
+  }
+  if (!seen.size) return;
+  const added = [], newKids = [];
+  for (const [k, a] of seen) {
+    let c = PR.data.children.find(x => PRC.norm(x.first_name) === k || (x.aliases || []).some(al => PRC.norm(al) === k));
+    if (!c) {
+      c = { id: uuid(), household_id: hid, first_name: a.name, last_name: "", aliases: [] };
+      const r = await sb.from("children").insert(c); if (r.error) throw new Error(r.error.message);
+      PR.data.children.push({ archived: false, notes: "", ...c }); newKids.push(c.first_name);
+    } else if (c.archived) continue;
+    prIx();
+    if (PRC.kindOn(PR.ix, c.id, a.day)) continue;
+    const row = { id: uuid(), household_id: hid, child_id: c.id, kind: "relais", start_day: a.day, end_day: null };
+    const r = await sb.from("child_periods").insert(row); if (r.error) throw new Error(r.error.message);
+    PR.data.periods.push(row); added.push(c.first_name);
+  }
+  if (newKids.length || added.length) {
+    PR.data.children.sort((x, y) => x.first_name.localeCompare(y.first_name, "fr")); prIx();
+    toast("Présences : relais ajouté pour " + [...new Set([...newKids, ...added])].join(", ") + ".");
+  }
+}
 // Lit les agendas choisis sur [from, to] puis remplace les événements reconnus de cette fenêtre.
 // Si une seule lecture échoue, RIEN n'est modifié : les données précédentes restent affichées.
 async function prSync(from, to, manual) {
@@ -109,15 +155,18 @@ async function prSync(from, to, manual) {
   PR.sync.busy = true; softRender();
   try {
     if (!(await gEnsure())) throw new Error(G.connected ? "Google Agenda ne répond pas" : "Google Agenda n'est pas connecté sur ce téléphone");
-    const tMin = PRC.dAdd(from, -1) + "T21:00:00Z", tMax = PRC.dAdd(to, 1) + "T02:00:00Z", words = prWords(), rows = new Map();
+    const tMin = PRC.dAdd(from, -1) + "T21:00:00Z", tMax = PRC.dAdd(to, 1) + "T02:00:00Z", words = prWords(), rows = new Map(), fetched = [];
     for (const cal of cals) {
       let page = "";
       do {
         const j = await prApi(`calendars/${encodeURIComponent(cal)}/events?singleEvents=true&maxResults=2500&timeZone=Europe%2FParis&timeMin=${encodeURIComponent(tMin)}&timeMax=${encodeURIComponent(tMax)}&fields=${encodeURIComponent("items(id,status,summary,start,end,recurringEventId),nextPageToken")}${page ? "&pageToken=" + encodeURIComponent(page) : ""}`);
-        for (const r of PRC.rowsFromGoogle(j.items, cal, PR.data.children, words)) rows.set(r.child_id + "|" + r.gid, r);
+        fetched.push({ cal, items: j.items || [] });
         page = j.nextPageToken || "";
       } while (page);
     }
+    // « Arrivée Prénom » : l'enfant et sa période de relais sont créés s'ils manquent (avant la lecture des titres)
+    try { await prAutoRelais(fetched); } catch (e) { console.warn("presences auto relais", e); }
+    for (const f of fetched) for (const r of PRC.rowsFromGoogle(f.items, f.cal, PR.data.children, words)) rows.set(r.child_id + "|" + r.gid, r);
     const hid = S.hh.id, at = new Date().toISOString(), key = r => r.child_id + "|" + r.gid;
     const { upserts, deletes } = PRC.reconcile(PR.data.events, [...rows.values()], from, to);
     if (upserts.length) { const { error } = await sb.from("presence_events").upsert(upserts.map(r => ({ ...r, household_id: hid, seen_at: at })), { onConflict: "household_id,child_id,gid" }); if (error) throw new Error(error.message); }
