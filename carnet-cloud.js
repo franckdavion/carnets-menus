@@ -109,7 +109,7 @@ function cmDiagSuspended(){return typeof cmDiagOutboundSuspended==="function"&&c
 function cmNoteRecoverShopFieldsIfNeeded(){
   if(typeof cmNoteField!=="function")return;
   const bm=(cloudBase&&cloudBase.menu)||{},sm=shareMenu();
-  ["have","checked","checkedQty","bought","missed","shopBoughtUntil","shopDays","shopViewDays"].forEach(f=>{
+  ["have","checked","checkedQty","bought","missed","shopBoughtUntil","shopDays","shopViewDays","trips","buyLog"].forEach(f=>{
     if(J(sm[f]||null)===J(bm[f]||null))return;
     cmNoteField(f,bm[f],sm[f]);
   });
