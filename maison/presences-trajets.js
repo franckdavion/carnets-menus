@@ -88,8 +88,10 @@ async function ptSync(force=false) {
 // Une mise à jour de Présences ne relisait auparavant que son calendrier.
 // Recharger les décisions et kilomètres du foyer puis relire les événements Google,
 // même lorsqu'un rendez-vous a été ajouté rétroactivement au mois affiché.
-async function ptRefresh() {
+async function ptRefresh(force) {
   if (!ptAuthorized() || PT.loading || PT.syncing) return;
+  // Rouvrir l'onglet moins d'une minute après la dernière lecture : rien à relire.
+  if (!force && PT.places && PT.syncedAt && PT.monthSynced===PT.month && Date.now()-PT.syncedAt<60000) return;
   await ptLoad(true);
   if (PT.error) return;
   if (PT.places && !PT.syncing) await ptSync(true);
@@ -436,6 +438,22 @@ function ptTripForm(ev,presetDestinationId=""){
     (ev.day>today()?'<p class="muted small">La confirmation sera possible le jour du rendez-vous ou après.</p>':'')+
     '</form>',{ptTrip:ev.key});
   ptUpdateTripFields(document.querySelector('#sheetIn form[data-form="ptTrip"]'));
+  ptAutoCalc(120);
+}
+// Calcul des kilomètres lancé tout seul (ouverture de la fiche, changement d'un champ) : « Confirmer » est alors immédiat.
+let ptAutoTimer=0;
+function ptAutoCalc(delay){
+  clearTimeout(ptAutoTimer);
+  ptAutoTimer=setTimeout(()=>{
+    const form=document.querySelector('#sheetIn form[data-form="ptTrip"]');
+    if(!form||!sheetCtx?.ptTrip)return;
+    const f=ptFields(form);
+    if(String(f.manual_km||"").trim())return; // distance saisie à la main : ne pas la recalculer
+    const need=(sel,txt)=>sel!=="other"||String(txt||"").trim().length>=2;
+    if(!need(f.origin,f.origin_text)||!need(f.destination,f.destination_text)||(f.trip_mode==="custom"&&!need(f.return_to,f.return_text)))return;
+    if(f.destination==="google"&&!String(PT.current?.location||"").trim())return;
+    ptCalculate(true);
+  },delay);
 }
 // Édition de l'événement Google exact, dans le formulaire Agenda Maisonnée.
 async function ptOpenAgenda(key){
@@ -610,6 +628,7 @@ function ptManualApply(){
   if(!form||!sheetCtx?.ptTrip)return;
   const ev=PT.suggestions.find(x=>x.key===sheetCtx.ptTrip);
   if(!ev)return;
+  clearTimeout(ptAutoTimer);ptCalcSeq++; // annule un calcul automatique en cours
   const f=ptFields(form),km=Number(String(f.manual_km||"").replace(",","."));
   if(!Number.isFinite(km)||km<=0||km>99999){toast("Indiquez une distance réelle valide, supérieure à 0 km.");return;}
   let from,to,back;
@@ -629,13 +648,15 @@ function ptManualApply(){
   if(panel)panel.textContent="Distance saisie manuellement : "+ptFmt(rounded)+
     " km au total. Aucun calcul routier automatique n'a été validé.";
 }
-async function ptCalculate(){
+let ptCalcSeq=0;
+async function ptCalculate(quiet){
   const form=document.querySelector("#sheetIn form[data-form=ptTrip]");
   if(!form||!sheetCtx?.ptTrip)return;
   const ev=PT.suggestions.find(x=>x.key===sheetCtx.ptTrip);if(!ev)return;
   PT.current=ev;
+  const seq=++ptCalcSeq;
   const f=ptFields(form), panel=document.querySelector("#ptDistance");
-  PT.calculated=null;panel.textContent="Calcul en cours…";
+  PT.calculated=null;if(panel)panel.textContent="Calcul en cours…";
   try{
     const from=ptSelected(f.origin,f.origin_text),to=ptSelected(f.destination,f.destination_text);
     const back=ptSelected(f.return_to,f.return_text);
@@ -643,23 +664,25 @@ async function ptCalculate(){
     if(f.trip_mode==="custom"&&!back.label)throw new Error("Indiquez le lieu de retour.");
     const locs=PRTR.legs(f.trip_mode,from,to,back);
     const estimateCommune=[from,to,...(f.trip_mode==="custom"?[back]:[])].some(x=>x.precision==="commune");
-    const coords=new Map();
-    for(const pair of locs)for(const place of pair)if(!coords.has(place.label))coords.set(place.label,await ptCoordinates(place));
-    const cache=new Map(),done=[];
-    for(const [a,b] of locs){
-      const key=a.label+"⇒"+b.label;
-      if(!cache.has(key))cache.set(key,await ptRoute(coords.get(a.label),coords.get(b.label)));
-      done.push({from:a.label,to:b.label,km:Math.round(cache.get(key)*10)/10});
-    }
+    // Lieux puis trajets calculés en parallèle (avant : l'un après l'autre).
+    const uniq=[];
+    for(const pair of locs)for(const place of pair)if(!uniq.some(u=>u.label===place.label))uniq.push(place);
+    const resolvedPlaces=await Promise.all(uniq.map(pl=>ptCoordinates(pl)));
+    const coords=new Map(uniq.map((pl,i)=>[pl.label,resolvedPlaces[i]]));
+    const legKeys=new Map();
+    for(const [a,b] of locs){const k=a.label+"⇒"+b.label;if(!legKeys.has(k))legKeys.set(k,[a,b]);}
+    const cache=new Map(await Promise.all([...legKeys].map(async([k,[a,b]])=>[k,await ptRoute(coords.get(a.label),coords.get(b.label))])));
+    const done=locs.map(([a,b])=>({from:a.label,to:b.label,km:Math.round(cache.get(a.label+"⇒"+b.label)*10)/10}));
+    if(seq!==ptCalcSeq)return; // une saisie plus récente a relancé le calcul
     const km=PRTR.total(done.map(x=>x.km));
     if(km<=0)throw new Error("La distance est nulle. Vérifiez les adresses.");
     PT.calculated={key:ev.key,signature:JSON.stringify(f),km,
       done:done.map(x=>({...x,source:estimateCommune?"estimate-commune":"routing"})),
       from:from.label,to:to.label,back:back.label,mode:f.trip_mode};
-    panel.textContent=done.map(x=>x.from+" → "+x.to+" : "+ptFmt(x.km)+" km").join(" · ")+" | Total estimé : "+ptFmt(km)+" km."+
+    if(panel)panel.textContent=done.map(x=>x.from+" → "+x.to+" : "+ptFmt(x.km)+" km").join(" · ")+" | Total estimé : "+ptFmt(km)+" km."+
       (estimateCommune?" Estimation entre communes : la distance jusqu’à l’adresse exacte peut différer.":" Distance calculée selon les adresses indiquées.")+
       " Lieux retenus : "+[...coords.entries()].map(([source,point])=>source+" = "+point.resolved).join(" ; ");
-  }catch(e){panel.textContent="Calcul impossible : "+e.message+
+  }catch(e){if(seq!==ptCalcSeq||!panel)return;panel.textContent=(quiet?"Calcul automatique impossible : ":"Calcul impossible : ")+e.message+
       " Vous pouvez essayer une adresse plus précise ou utiliser « Saisir les km réels ».";}
 }
 async function ptSaveTrip(form) {
@@ -702,14 +725,18 @@ async function ptSaveTrip(form) {
     // Unicité par enfant et rendez-vous : aucune deuxième comptabilisation.
     const {error}=await sb.rpc("confirm_child_trip_group",{p_trip:row,p_events:linked});
     if(error)throw error;
-    let added=null;
-    try{added=await ptAutoPlace(ev,fields);}catch(_){added=null;} // sans conséquence : le trajet est déjà enregistré
+    // L'écran répond tout de suite : le reste (lieu ajouté, relecture) se fait en arrière-plan.
     PT.calculated=null;closeSheet();
-    await ptLoad(true);
+    PT.records=[{...row,id:"tmp-"+Date.now()},...(PT.records||[])];
     PT.suggestions=PT.suggestions.filter(x=>!selected.some(e=>e.key===x.key));
     ptBatchAdvance(selected);
     softRender();
-    if(added&&added.id)setTimeout(()=>toast("Lieu « "+added.label+" » ajouté aux lieux habituels (depuis l'agenda).","Annuler",()=>ptRemovePlace(added.id,true)),600);
+    (async()=>{
+      let added=null;
+      try{added=await ptAutoPlace(ev,fields);}catch(_){added=null;} // sans conséquence : le trajet est déjà enregistré
+      try{await ptLoad(true);}catch(_){}
+      if(added&&added.id)toast("Lieu « "+added.label+" » ajouté aux lieux habituels (depuis l'agenda).","Annuler",()=>ptRemovePlace(added.id,true));
+    })();
     toast(selected.length>1?"Un seul aller-retour enregistré pour "+selected.length+" rendez-vous.":
       ptEventIds(ev).length>1?"Un seul déplacement enregistré pour "+ptEventIds(ev).length+" enfants.":"Trajet confirmé et enregistré.");
   }catch(e){toast("Trajet non enregistré : "+(/duplicate|unique|23505/i.test(e.message||"")?
@@ -787,7 +814,7 @@ async function ptIgnoreMotif(key) {
     PT.suggestions=PT.suggestions.filter(x=>ptRuleKey(x)!==motif_key);
     PT.monthSynced="";
     PT.calculated=null;
-    closeSheet();softRender();ptSync(true);
+    closeSheet();softRender();
     toast("Motif « "+motif_label+" » exclu pour les prochains rendez-vous.");
   }catch(e){
     toast("Règle non enregistrée : "+(/duplicate|23505|unique/i.test(e.message||"")
@@ -1062,7 +1089,7 @@ document.addEventListener("click",async e=>{
   }else if(a==="ptView"){if(v==="pending"||v==="history"){PT.view=v;softRender();}}
    else if(a==="ptSettings")openSheet("Réglages des trajets",PT.settingsHtml||"Aucun réglage disponible.");
    else if(a==="ptReload")ptLoad(true);
-  else if(a==="ptSync")ptRefresh();
+  else if(a==="ptSync")ptRefresh(true);
   else if(a==="ptSelectAll")ptSelectAll();
   else if(a==="ptClearSelection")ptClearSelection();
   else if(a==="ptIgnoreSelected")ptIgnoreSelected();
@@ -1110,7 +1137,7 @@ document.addEventListener("change",e=>{
     ptRenderSelectionNow();
   }
   const trip=e.target.closest('form[data-form="ptTrip"]');
-  if(trip){PT.calculated=null;ptUpdateTripFields(trip);
+  if(trip){PT.calculated=null;ptUpdateTripFields(trip);ptAutoCalc(500);
     // « Autre adresse » choisie : montrer tout de suite la case à remplir (elle apparaissait sous la barre du bas).
     const map={origin:"origin_text",destination:"destination_text",return_to:"return_text"};
     const target=map[e.target.name];
