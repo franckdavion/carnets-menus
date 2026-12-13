@@ -796,6 +796,11 @@ input, textarea, select { color-scheme: dark; }
 /* Intégré dans Maisonnée (iframe ?embed=1) : l'application fournit déjà l'en-tête et la navigation */
 body.embed .mz-top, body.embed .mz-pill, body.embed .demo-badge { display: none !important; }
 body.embed #header { padding-top: 8px; }
+#w2-sheet .w2row { display: flex; gap: 10px; align-items: flex-start; }
+#w2-sheet .w2row > label { flex: 1 1 0; min-width: 0; }
+#w2-sheet .w2row > div { flex: 0 0 38%; min-width: 0; }
+#w2-sheet input[type=date], #w2-sheet input[type=time] { min-width: 0; max-width: 100%; -webkit-appearance: none; appearance: none; height: 46px; display: block; text-align: left; }
+#w2-sheet label { min-width: 0; max-width: 100%; }
 body.embed .header-title, body.embed .hbtn[title^="Diagnostic"] { display: none !important; }
 body.embed:not(.v2-ready) #app { visibility: hidden; }
 body.embed:not(.v2-ready)::before { content: 'Chargement de l\'agenda…'; position: fixed; top: 40%; left: 0; right: 0; text-align: center; color: var(--muted); font-size: 15px; }
@@ -2327,6 +2332,7 @@ function renderEditorBody() {
   ['Animaux, nature', [['🐾','animal'],['🐕','chien'],['🐈','chat'],['🐇','lapin'],['🐠','poisson'],['🦜','oiseau'],['🌿','nature'],['🌸','fleurs'],['☀️','soleil'],['❄️','neige'],['🌧️','pluie'],['🌙','soiree']]]
 ];
 const EV_ICONS = EV_ICON_GROUPS.flatMap(g=>g[1].map(x=>x[0]));
+window.EV_ICON_GROUPS = EV_ICON_GROUPS;
   const EV_COLORS = ['#4C8DF6','#F65C5C','#34C768','#F6A82C','#9B6CF6','#1ABCD5','#F65C9B','#A87C4F'];
 
   const newCatFormHtml = () => `<div class="newcat-form open" style="width:100%">
@@ -3633,8 +3639,8 @@ document.addEventListener('click', e => {
       w2Field('Titre','<input id="w2-title" style="'+w2In+'" value="'+w2e(it?it.title:'')+'" placeholder="Ex. Orthophoniste M">')+
       w2Field('Calendrier','<select id="w2-cal" style="'+w2In+'"'+(it?' disabled':'')+'>'+cals.map(c=>'<option value="'+w2e(c.id)+'"'+(c.id===calId?' selected':'')+'>'+w2e(c.name)+'</option>').join('')+'</select>')+
       '<label style="display:flex;align-items:center;gap:10px;margin:14px 0 0;font-size:15px"><input id="w2-allday" type="checkbox" '+(allday?'checked':'')+'> Toute la journée</label>'+
-      '<div style="display:flex;gap:10px">'+w2Field('Début','<input id="w2-sd" type="date" style="'+w2In+'" value="'+sd+'">')+'<div id="w2-times" style="display:'+(allday?'none':'flex')+';gap:10px;flex:1">'+w2Field('Heure','<input id="w2-st" type="time" style="'+w2In+'" value="'+st+'">')+'</div></div>'+
-      '<div style="display:flex;gap:10px">'+w2Field('Fin','<input id="w2-ed" type="date" style="'+w2In+'" value="'+ed+'">')+'<div style="flex:1;display:'+(allday?'none':'flex')+'" id="w2-times2">'+w2Field('Heure','<input id="w2-et" type="time" style="'+w2In+'" value="'+et+'">')+'</div></div>'+
+      '<div class="w2row">'+w2Field('Début','<input id="w2-sd" type="date" style="'+w2In+'" value="'+sd+'">')+'<div id="w2-times" style="display:'+(allday?'none':'block')+'">'+w2Field('Heure','<input id="w2-st" type="time" style="'+w2In+'" value="'+st+'">')+'</div></div>'+
+      '<div class="w2row">'+w2Field('Fin','<input id="w2-ed" type="date" style="'+w2In+'" value="'+ed+'">')+'<div id="w2-times2" style="display:'+(allday?'none':'block')+'">'+w2Field('Heure','<input id="w2-et" type="time" style="'+w2In+'" value="'+et+'">')+'</div></div>'+
       w2Field('Lieu','<input id="w2-place" style="'+w2In+'" value="'+w2e(it?it.place:'')+'" placeholder="Commune ou adresse">')+
       w2Field('Rappel', w2RemSel(it))+
       w2Field('Notes','<textarea id="w2-desc" rows="3" style="'+w2In+'">'+w2e(it?it.desc:'')+'</textarea>')+
@@ -3645,11 +3651,40 @@ document.addEventListener('click', e => {
       '<div id="w2-err" style="color:#ff8d8d;font-size:13.5px;margin-top:10px"></div>'+
       '<div style="display:flex;gap:10px;margin-top:16px">'+w2Btn('Annuler','w2Close()')+w2Btn(it?'Enregistrer':'Créer','w2Save()','primary')+'</div>');
     document.getElementById('w2-allday').addEventListener('change', e => {
-      document.getElementById('w2-times').style.display = e.target.checked ? 'none' : 'flex';
-      document.getElementById('w2-times2').style.display = e.target.checked ? 'none' : 'flex';
+      document.getElementById('w2-times').style.display = e.target.checked ? 'none' : 'block';
+      document.getElementById('w2-times2').style.display = e.target.checked ? 'none' : 'block';
     });
+    w2FollowStart();
   }
   window.w2Open = w2Open;
+
+  // La fin suit le début : même durée conservée quand on change la date ou l'heure de début.
+  function w2FollowStart() {
+    const g = id => document.getElementById(id);
+    const sd = g('w2-sd'), ed = g('w2-ed'), st = g('w2-st'), et = g('w2-et');
+    if (!sd || !ed || !st || !et) return;
+    const toMin = t => { const m = /^(\d\d):(\d\d)/.exec(t || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+    const fmt = n => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+    let prevSd = sd.value, prevSt = st.value;
+    sd.addEventListener('change', () => {
+      if (!sd.value) return;
+      const delta = prevSd ? diffDays(prevSd, sd.value) : 0;
+      ed.value = (ed.value && delta) ? addDays(ed.value, delta) : sd.value;
+      if (!ed.value || ed.value < sd.value) ed.value = sd.value;
+      prevSd = sd.value;
+    });
+    ed.addEventListener('change', () => { if (ed.value && sd.value && ed.value < sd.value) ed.value = sd.value; });
+    st.addEventListener('change', () => {
+      const a = toMin(prevSt), b = toMin(st.value), e = toMin(et.value);
+      if (b === null) return;
+      const dur = (a !== null && e !== null && ed.value === sd.value && e > a) ? e - a : 60;
+      let end = b + dur, plus = 0;
+      if (end >= 1440) { end -= 1440; plus = 1; }
+      et.value = fmt(end);
+      if (plus) ed.value = addDays(sd.value, 1); else if (ed.value !== sd.value && ed.value < sd.value) ed.value = sd.value;
+      prevSt = st.value;
+    });
+  }
 
   function w2PickIcon() {
     const box = document.getElementById('w2-icons'); if (!box) return;
@@ -3660,7 +3695,7 @@ document.addEventListener('click', e => {
   function w2IconFilter(q) {
     const norm = t => String(t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
     const n = norm(q).trim();
-    const html = EV_ICON_GROUPS.map(([name, items]) => {
+    const html = window.EV_ICON_GROUPS.map(([name, items]) => {
       const shown = n ? items.filter(([ic, kw]) => norm(kw).includes(n) || norm(name).includes(n)) : items;
       if (!shown.length) return '';
       return '<div style="font-size:11.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted);margin:8px 2px 2px">'+w2e(name)+'</div><div style="display:flex;flex-wrap:wrap;gap:6px">'+
