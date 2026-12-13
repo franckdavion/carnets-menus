@@ -20,7 +20,9 @@
   function place() {
     if (!frame) return;
     const h = document.querySelector("header.top");
-    frame.style.top = (h ? Math.round(h.getBoundingClientRect().bottom) : 0) + "px";
+    const t = h ? Math.round(h.getBoundingClientRect().bottom) : 0;
+    frame.style.top = t + "px";
+    frame.style.height = "calc(100dvh - " + t + "px)";
   }
   function sync() {
     const show = view === "agenda" && on();
