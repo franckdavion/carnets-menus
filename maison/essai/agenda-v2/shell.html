@@ -566,6 +566,9 @@ html, body { height: 100%; background: var(--bg); color: var(--ink); font-family
 .epart-name { font-size: 10px; font-weight: 500; color: var(--muted); }
 .epart-btn.active .epart-name { color: var(--ink); }
 /* icon picker */
+.eicon-pick { border-top: 1px solid var(--line); padding: 8px 0 4px; max-height: 320px; overflow-y: auto; }
+.eicon-search { width: calc(100% - 32px); margin: 4px 16px 6px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); font-size: 14px; }
+.eicon-gname { font-size: 11.5px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted, #8b93a7); padding: 8px 16px 0; }
 .eicon-grid { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px; border-top: 1px solid var(--line); }
 .eicon-btn { width: 42px; height: 42px; font-size: 22px; border-radius: 10px; border: 2px solid transparent; background: var(--soft); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all .12s; }
 .eicon-btn.sel { border-color: var(--accent); background: var(--accent-soft); }
@@ -1237,7 +1240,7 @@ function renderList(keepScroll) {
     for (const e of alldays) {
       const cat = getcat(e.cat);
       html += `<div class="allday-chip" style="background:${cat.bg};color:${cat.ink}" onclick="openDetail('${e.id}')">
-        ${cat.icon} <strong>${e.title}</strong>
+        ${e.icon||smartIcon(e.title)||cat.icon} <strong>${e.title}</strong>
       </div>`;
     }
     for (const e of timed) {
@@ -1287,7 +1290,7 @@ function renderEventCard(e) {
     <div class="event-side" style="background:${cat.dot}"></div>
     <div class="event-time"><span>${e.start||''}</span>${e.end?`<span class="end-time">${e.end}</span>`:''}</div>
     <div class="event-body">
-      <div class="event-icon" style="background:${cat.bg}">${e.icon||cat.icon}</div>
+      <div class="event-icon" style="background:${cat.bg}">${e.icon||smartIcon(e.title)||cat.icon}</div>
       <div class="event-info">
         <div class="event-title">${e.title}</div>
         <div class="event-sub">${cat.label}${mems.length>1?' · '+mems.map(m=>m.name).join(', '):''}${subExtra}</div>
@@ -1580,6 +1583,38 @@ const ICON_LIBRARY = [
   '💰','🎁','🌐','🚑','🔒','⏰','🔔',
 ];
 
+const ICON_SUGGEST_FAMILLE = [
+  [['ping pong','pingpong','ping-pong','pp'], '🏓'],
+  [['patinoire','patin'], '⛸️'],
+  [['orthophoniste','orthophonie','ortho'], '🗣️'],
+  [['chu','hopital','urgences','clinique'], '🏥'],
+  [['dentiste','orthodontiste'], '🦷'],
+  [['college','lycee','ecole','cours','classe'], '🎒'],
+  [['rechercher','chercher','deposer','amener','ramener'], '🚗'],
+  [['arrivee','arrive'], '🛬'],
+  [['depart','dep'], '🛫'],
+  [['dv','dvh','visite'], '👨‍👦'],
+  [['midi','soir','diner','dejeuner','repas'], '🍽️'],
+  [['courses','marche'], '🛒'],
+  [['piano'], '🎹'],
+  [['guitare'], '🎸'],
+  [['foot','football'], '⚽'],
+  [['judo','karate'], '🥋'],
+  [['natation','piscine'], '🏊'],
+  [['coiffeur','coiffeuse'], '✂️'],
+  [['mamie'], '👵'],
+  [['papi'], '👴'],
+  [['noel','parade de noel'], '🎄'],
+  [['paques'], '🐣'],
+  [['anniversaire','anniv'], '🎂'],
+  [['vacances','conge','conges'], '🏖️'],
+  [['medecin','docteur','dr','rdv dr'], '🩺'],
+  [['kine','osteo'], '🩹'],
+  [['pharmacie'], '💊'],
+  [['ste','sainte','saint','bapteme','messe','eglise','communion'], '⛪'],
+  [['cinema'], '🎬'],
+  [['restaurant','resto'], '🍷'],
+];
 const ICON_SUGGEST = [
   [['médecin','docteur','généraliste','infirmier'], '🩺'],
   [['dentiste','dent','orthodontiste'], '🦷'],
@@ -1609,6 +1644,21 @@ const ICON_SUGGEST = [
   [['permis','examen','test','concours'], '📝'],
 ];
 
+// Icône d'un événement qui n'en a pas choisi : d'après son titre (mots courts = mot entier, mots longs = contenu).
+function smartIcon(title) {
+  const low = String(title||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  if (!low.trim()) return '';
+  const words = low.split(/[^a-z0-9]+/).filter(Boolean);
+  for (const [keywords, icon] of ICON_SUGGEST_FAMILLE.concat(ICON_SUGGEST)) {
+    for (const k0 of keywords) {
+      const k = k0.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+      if (k.includes(' ') || k.includes('-')) { if (low.includes(k)) return icon; }
+      else if (k.length <= 3) { if (words.includes(k)) return icon; }
+      else if (words.some(w => w === k || w.startsWith(k))) return icon;
+    }
+  }
+  return '';
+}
 function suggestCatIcon(name) {
   if (!name) return '🏷️';
   const low = name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
@@ -2134,6 +2184,17 @@ function setEType(btn, type) {
 
 function eToggle(key) { collectEditorInputs(); ES[key]=!ES[key]; renderEditorBody(); }
 function eCycle(key, opts) { collectEditorInputs(); const i=opts.indexOf(ES[key]); ES[key]=opts[(i+1)%opts.length]; renderEditorBody(); }
+function eIconGroupsHtml(q) {
+  const norm = t => String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+  const needle = norm(q).trim();
+  const out = EV_ICON_GROUPS.map(([name, items]) => {
+    const shown = needle ? items.filter(([ic, kw]) => norm(kw).includes(needle) || norm(name).includes(needle)) : items;
+    if (!shown.length) return '';
+    return `<div class="eicon-gname">${name}</div><div class="eicon-grid">${shown.map(([ic])=>`<button class="eicon-btn${ES.icon===ic?' sel':''}" onclick="eSetIcon('${ic}');event.stopPropagation()">${ic}</button>`).join('')}</div>`;
+  }).join('');
+  return out || '<div class="eicon-gname">Aucune icône trouvée</div>';
+}
+function eIconFilter(q) { const el = document.getElementById('eicon-groups'); if (el) el.innerHTML = eIconGroupsHtml(q); }
 function eSetIcon(ic) { ES.icon=ic; ES.showIconPicker=false; renderEditorBody(); }
 function eSetColor(c) { ES.color=c; ES.showColorPicker=false; renderEditorBody(); }
 function eSelectCat(id) { ES.cat=id; renderEditorBody(); }
@@ -2232,7 +2293,19 @@ function renderEditorBody() {
   const TZ_OPTS = ['Europe/Paris','Europe/London','America/New_York','America/Chicago','America/Los_Angeles','Asia/Tokyo'];
   const CAL_OPTS = ['Agenda Famille','Agenda Franck','Agenda Marie','Agenda Léa'];
   const REM_PRESETS = ["Au moment","5 min avant","15 min avant","30 min avant","1 heure avant","2 heures avant","La veille à 18h","1 jour avant","2 jours avant","1 semaine avant"];
-  const EV_ICONS = ['📅','🎉','🏃','🩺','💼','👨‍👩‍👧','⭐','🎓','✈️','🏖️','🎂','🎵','🍕','🏥','🚗','🎯','📚','🎪','🌿','💡'];
+  const EV_ICON_GROUPS = [
+  ['Général', [['📅','agenda date rdv'],['🎉','fete party'],['⭐','important favori'],['🎯','objectif'],['📌','epingle'],['📝','note'],['📋','liste'],['💡','idee'],['⏰','reveil heure'],['🔔','rappel alarme'],['🎁','cadeau'],['💰','argent'],['🔒','prive']]],
+  ['Santé', [['🩺','medecin docteur'],['🏥','hopital clinique chu urgences'],['🦷','dentiste dent'],['👁️','ophtalmo yeux lunettes'],['💊','pharmacie medicament'],['🩹','kine osteo soin'],['🧑‍⚕️','infirmier'],['🗣️','orthophoniste orthophonie'],['🧠','psy psychologue'],['💉','vaccin prise de sang'],['🩻','radio'],['🚑','urgence ambulance'],['✂️','coiffeur coiffure']]],
+  ['Famille', [['👨‍👩‍👧','famille'],['👨‍👦','papa pere dv visite'],['👩‍👦','maman mere'],['👶','bebe naissance'],['🧒','enfant'],['👵','mamie grand-mere'],['👴','papi grand-pere'],['🤝','rencontre'],['🫂','calin retrouvailles'],['🧳','arrivee depart valise sejour'],['🛬','arrivee'],['🛫','depart'],['🏠','maison domicile'],['🛏️','nuit dodo'],['🎂','anniversaire'],['🎄','noel'],['🐣','paques'],['💍','mariage'],['⛪','eglise messe bapteme']]],
+  ['Sport', [['🏃','course footing'],['🏓','ping-pong pp tennis de table'],['⚽','foot football'],['🏀','basket'],['🎾','tennis'],['🏐','volley'],['🏉','rugby'],['⛸️','patinoire patin'],['🏊','natation piscine'],['🚴','velo'],['🧘','yoga'],['🏋️','muscu gym'],['🥋','judo karate arts martiaux'],['🥊','boxe'],['🎿','ski'],['🏄','surf'],['🧗','escalade'],['⛳','golf'],['🏹','tir arc'],['🤸','gymnastique'],['🏸','badminton']]],
+  ['École', [['🎒','ecole college lycee cours'],['📚','livres bibliotheque'],['✏️','devoirs'],['🎓','diplome examen'],['🏫','reunion parents'],['🔬','sciences'],['🧮','maths'],['🌍','geographie histoire'],['🅰️','langues anglais'],['🚌','bus ramassage']]],
+  ['Musique, loisirs', [['🎹','piano'],['🎸','guitare'],['🥁','batterie'],['🎻','violon'],['🎵','musique concert'],['🎬','cinema film'],['🎮','jeux video console'],['🎲','jeux de societe'],['🎨','dessin peinture'],['🎭','theatre spectacle'],['🎪','cirque fete foraine'],['📷','photo'],['🎤','chant karaoke'],['🧩','puzzle'],['🎳','bowling'],['🎢','parc attractions'],['🏖️','plage vacances'],['⛺','camping'],['🥾','randonnee balade'],['🎣','peche']]],
+  ['Transport', [['🚗','voiture rechercher deposer trajet'],['🚆','train'],['✈️','avion voyage'],['🚌','bus'],['🚲','velo'],['🛵','scooter'],['⛽','essence'],['🔧','garage reparation'],['🛻','camion demenagement'],['🚢','bateau ferry']]],
+  ['Repas, courses', [['🍽️','repas midi soir diner dejeuner'],['🍕','pizza'],['🍔','burger fast food'],['🥘','plat cuisine'],['🍝','pates'],['🥗','salade'],['🍰','gateau dessert'],['☕','cafe'],['🥂','apero'],['🛒','courses supermarche'],['🍷','resto restaurant'],['🧑‍🍳','cuisiner'],['🥖','boulangerie']]],
+  ['Travail, administratif', [['💼','travail boulot'],['🖥️','ordinateur bureau'],['📊','reunion'],['📞','appel telephone'],['✉️','courrier mail'],['📄','papiers administratif'],['🏦','banque'],['🧾','impots facture'],['🏛️','mairie'],['🔑','cles location'],['📦','colis livraison'],['🧺','linge lessive'],['🧹','menage'],['🪴','jardin plantes']]],
+  ['Animaux, nature', [['🐾','animal'],['🐕','chien'],['🐈','chat'],['🐇','lapin'],['🐠','poisson'],['🦜','oiseau'],['🌿','nature'],['🌸','fleurs'],['☀️','soleil'],['❄️','neige'],['🌧️','pluie'],['🌙','soiree']]]
+];
+const EV_ICONS = EV_ICON_GROUPS.flatMap(g=>g[1].map(x=>x[0]));
   const EV_COLORS = ['#4C8DF6','#F65C5C','#34C768','#F6A82C','#9B6CF6','#1ABCD5','#F65C9B','#A87C4F'];
 
   const newCatFormHtml = () => `<div class="newcat-form open" style="width:100%">
@@ -2358,7 +2431,9 @@ function renderEditorBody() {
       <span class="erow-icon">🎨</span><span class="erow-label">Icône</span>
       <span class="erow-value"><span style="font-size:20px">${ES.icon}</span> <span class="arrow">›</span></span>
     </div>`;
-    if (ES.showIconPicker) html += `<div class="eicon-grid">${EV_ICONS.map(ic=>`<button class="eicon-btn${ES.icon===ic?' sel':''}" onclick="eSetIcon('${ic}');event.stopPropagation()">${ic}</button>`).join('')}</div>`;
+    if (ES.showIconPicker) html += `<div class="eicon-pick" onclick="event.stopPropagation()">
+      <input class="eicon-search" id="eicon-search" type="search" placeholder="Chercher une icône (ping-pong, dentiste…)" oninput="eIconFilter(this.value)" autocomplete="off">
+      <div id="eicon-groups">${eIconGroupsHtml('')}</div></div>`;
     html += `<div class="erow" onclick="eToggle('showColorPicker')">
       <span class="erow-icon" style="font-size:14px">●</span><span class="erow-label">Couleur</span>
       <span class="erow-value"><span style="width:22px;height:22px;border-radius:50%;background:${ES.color};display:inline-block;vertical-align:middle"></span> <span class="arrow">›</span></span>
@@ -2663,7 +2738,7 @@ function openDetail(id) {
   const cat = getcat(e.cat);
   const isTask = e.type === 'task';
   const mems = (e.members||[]).map(mid=>getmember(mid)).filter(Boolean);
-  const displayIcon = e.icon || cat.icon;
+  const displayIcon = e.icon || smartIcon(e.title) || cat.icon;
   document.getElementById('detail-header').innerHTML = `
     <div class="detail-icon" style="background:${cat.bg}">${displayIcon}</div>
     <div class="detail-info">
