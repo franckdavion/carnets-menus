@@ -1031,7 +1031,7 @@ function gEvToV2(g) {
     title:g.title||'(Sans titre)', lieu:g.place||'',
     cat, color:g.color||'#4C8DF6', calId:g.cal, calName:g.calName||'',
     allday:!g.start_time, members:[], _source:'google',
-    link:g.link||'', _multiday:(g.n||1)>1,
+    link:g.link||'', icon:g.icon||undefined, _multiday:(g.n||1)>1,
     _k:g.k||0, _n:g.n||1, _endDay:g.endDay||g.day, notes:g.desc||'',
   };
 }
@@ -2705,7 +2705,7 @@ const EV_ICONS = EV_ICON_GROUPS.flatMap(g=>g[1].map(x=>x[0]));
           <button onclick="eAddExdate()" style="margin-left:6px;font-size:12px;padding:4px 10px;border:none;border-radius:8px;background:var(--soft);cursor:pointer;color:var(--muted)">Exclure</button>
         </div></div>`;
       }
-      html += `<div class="proto-notice"><span class="proto-notice-icon">ℹ️</span><span>Prototype – récurrences stockées et calculées via adaptateur isolé. Synchronisation Google non active. Modification d'une occurrence seule non implémentée.</span></div>`;
+      html += `<div class="proto-notice"><span class="proto-notice-icon">ℹ️</span><span>Prototype – récurrences stockées et calculées via adaptateur isolé. Modification d'une occurrence seule non implémentée.</span></div>`;
     }
     html += `</div></div>`;
   }
@@ -3201,6 +3201,7 @@ document.addEventListener('click', e => {
               desc: e.description||'',
               gs: e.start||null, ge: e.end||null,
               rec: !!e.recurringEventId, rem: e.reminders||null,
+              icon: (e.extendedProperties&&e.extendedProperties.private&&e.extendedProperties.private.v2icon)||'',
             };
             if (e.start && e.start.date) {
               const startD = e.start.date;
@@ -3416,6 +3417,199 @@ document.addEventListener('click', e => {
       document.getElementById('sb-auth-overlay').style.display = 'flex';
     }
   }
+
+  // ═══ Phase 2 : écriture dans Google Agenda ═══════════════════════════════
+  // Désactivée par défaut sur chaque appareil ; rien n'est écrit sans appui sur « Enregistrer » / « Supprimer ».
+  const W2 = { on: (()=>{ try { return localStorage.getItem('v2_write')==='1'; } catch(_) { return false; } })(), item: null };
+  const w2e = s => String(s==null?'':s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const w2Cals = () => (window.G.list||[]).filter(c => c.accessRole==='owner' || c.accessRole==='writer');
+  const w2CalName = id => ((window.G.list||[]).find(c=>c.id===id)||{}).name || id;
+  const w2Find = id => (window.G.ev&&window.G.ev.items||[]).find(i => 'g_'+i.id+'_'+i.day === id);
+
+  function w2Sheet(html) {
+    let el = document.getElementById('w2-sheet');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'w2-sheet';
+      el.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(5,8,14,.62);display:flex;align-items:flex-end;justify-content:center';
+      el.addEventListener('click', e => { if (e.target === el) w2Close(); });
+      document.body.appendChild(el);
+    }
+    el.innerHTML = '<div style="width:100%;max-width:560px;max-height:92vh;overflow:auto;background:var(--surface);color:var(--ink);border-radius:22px 22px 0 0;padding:18px 18px calc(22px + env(safe-area-inset-bottom));box-shadow:0 -10px 40px rgba(0,0,0,.45)">' + html + '</div>';
+    el.style.display = 'flex';
+  }
+  function w2Close() { const el = document.getElementById('w2-sheet'); if (el) el.style.display = 'none'; }
+  const w2Btn = (label, act, kind) => '<button type="button" onclick="'+act+'" style="flex:1;min-height:46px;border-radius:14px;border:'+(kind==='primary'?'none':'1px solid var(--line)')+';background:'+(kind==='primary'?'var(--accent)':kind==='danger'?'rgba(230,70,70,.16)':'var(--soft)')+';color:'+(kind==='danger'?'#ff8d8d':'var(--ink)')+';font-size:15px;font-weight:700;cursor:pointer">'+label+'</button>';
+  const w2Field = (label, inner) => '<label style="display:block;margin:12px 0 0"><span style="display:block;font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:5px">'+label+'</span>'+inner+'</label>';
+  const w2In = 'width:100%;box-sizing:border-box;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--soft);color:var(--ink);font-size:15px';
+
+  function w2SetWrite(on) {
+    W2.on = !!on; try { localStorage.setItem('v2_write', on ? '1' : '0'); } catch(_) {}
+    const badge = document.querySelector('.demo-badge'); if (badge) badge.textContent = on ? '✏️ Écriture activée · Google Agenda' : '🔒 Données réelles · Lecture seule';
+    w2Close(); if (on) toast('Écriture activée sur cet appareil.');
+  }
+  window.w2SetWrite = w2SetWrite; window.w2Close = w2Close;
+  if (W2.on) setTimeout(() => { const b = document.querySelector('.demo-badge'); if (b) b.textContent = '✏️ Écriture activée · Google Agenda'; }, 800);
+
+  function w2AskEnable() {
+    w2Sheet('<div style="font-size:18px;font-weight:800">Écriture désactivée</div>'+
+      '<p style="color:var(--muted);font-size:14.5px;line-height:1.5">En l\'activant, les boutons « + », « Modifier » et « Supprimer » créent, changent et suppriment de vrais événements dans Google Agenda (visibles dans Maisonnée et sur les téléphones). Rien n\'est écrit tant que tu n\'appuies pas sur Enregistrer ou Supprimer.</p>'+
+      '<div style="display:flex;gap:10px;margin-top:14px">'+w2Btn('Annuler','w2Close()')+w2Btn('Activer l\'écriture','w2SetWrite(true)','primary')+'</div>');
+  }
+
+  // ── Détail d'un événement Google ──
+  const prevOpenDetail = window.openDetail;
+  window.openDetail = function(id) {
+    if (typeof id === 'string' && id.startsWith('g_')) {
+      const it = w2Find(id); if (!it) return;
+      const icon = it.icon || (typeof smartIcon === 'function' && smartIcon(it.title)) || '📅';
+      const canEdit = !!(window.G.list||[]).find(c => c.id===it.cal && (c.accessRole==='owner'||c.accessRole==='writer'));
+      const when = it.start_time ? (fmtDateShort(it.day)+' · '+it.start_time+(it.end_time?' – '+it.end_time:'')) : (fmtDateShort(it.day)+(it.n>1?' → '+fmtDateShort(it.endDay):'')+' · toute la journée');
+      const rows = [['📅', w2e(when)], it.place?['📍', w2e(it.place)]:null, ['🗂️', w2e(w2CalName(it.cal))], it.rec?['🔁','Événement récurrent : seule cette occurrence est modifiée ou supprimée']:null, it.desc?['📝', w2e(it.desc).replace(/\n/g,'<br>')]:null].filter(Boolean)
+        .map(r => '<div style="display:flex;gap:10px;margin:9px 0;font-size:14.5px"><span>'+r[0]+'</span><span style="flex:1;min-width:0;overflow-wrap:anywhere">'+r[1]+'</span></div>').join('');
+      w2Sheet('<div style="display:flex;gap:12px;align-items:center"><span style="font-size:30px">'+icon+'</span><div style="font-size:19px;font-weight:800;flex:1">'+w2e(it.title)+'</div></div>'+rows+
+        '<div style="display:flex;gap:10px;margin-top:16px">'+(it.link?'<a href="'+w2e(it.link)+'" target="_blank" rel="noopener" style="flex:1;min-height:46px;display:flex;align-items:center;justify-content:center;border-radius:14px;border:1px solid var(--line);background:var(--soft);color:var(--ink);text-decoration:none;font-weight:700;font-size:14.5px">Ouvrir dans Google</a>':'')+
+        (canEdit ? w2Btn('Modifier','w2Open(\''+id+'\')','primary') : '')+'</div>'+
+        (canEdit ? '<div style="margin-top:10px">'+w2Btn('Supprimer','w2Delete(\''+id+'\')','danger')+'</div>' : '<p style="color:var(--muted);font-size:12.5px">Calendrier en lecture seule.</p>')+
+        '<div style="margin-top:10px">'+w2Btn('Fermer','w2Close()')+'</div>');
+      return;
+    }
+    return prevOpenDetail.apply(this, arguments);
+  };
+
+  // ── Création depuis le bouton « + » ──
+  const prevOpenEditor = window.openEditor;
+  window.openEditor = function(type, editId) {
+    document.getElementById('fab-menu')?.classList.remove('open');
+    if (typeof mzHideOptions === 'function') mzHideOptions();
+    if (editId) return prevOpenEditor.apply(this, arguments);
+    if (type === 'task') { toast('Les tâches restent dans Maisonnée (Tâches).'); return; }
+    if (!W2.on) { w2AskEnable(); return; }
+    w2Open(null);
+  };
+
+  // ── Formulaire création / modification ──
+  function w2Open(id) {
+    if (!W2.on) { w2AskEnable(); return; }
+    const it = id ? w2Find(id) : null;
+    W2.item = it;
+    const cals = w2Cals();
+    if (!cals.length) { toast('Aucun calendrier Google modifiable.'); return; }
+    let lastCal = ''; try { lastCal = localStorage.getItem('v2_lastcal') || ''; } catch(_) {}
+    const calId = it ? it.cal : (cals.find(c=>c.id===lastCal) || cals.find(c=>/famille/i.test(c.name)) || cals[0]).id;
+    // vraies dates de début/fin (un événement sur plusieurs jours est éclaté par jour dans la liste)
+    const gs = it && it.gs, ge = it && it.ge;
+    const allday = it ? !(gs && gs.dateTime) : false;
+    const sd = it ? (gs && gs.date) || (gs && gs.dateTime && gs.dateTime.slice(0,10)) || it.day : today();
+    let ed = it ? ((ge && ge.date) ? addDays(ge.date, -1) : (ge && ge.dateTime && ge.dateTime.slice(0,10)) || sd) : today();
+    const st = it && gs && gs.dateTime ? it.start_time || gs.dateTime.slice(11,16) : '09:00';
+    const et = it && ge && ge.dateTime ? it.end_time || ge.dateTime.slice(11,16) : '10:00';
+    W2.icon = it ? (it.icon || '') : '';
+    const repOpts = [['','Aucune'],['DAILY','Chaque jour'],['WEEKLY','Chaque semaine'],['W2','Toutes les 2 semaines'],['MONTHLY','Chaque mois'],['YEARLY','Chaque année']];
+    w2Sheet('<div style="font-size:19px;font-weight:800">'+(it?'Modifier l\'événement':'Nouvel événement')+'</div>'+
+      (it && it.rec ? '<p style="color:#ffcf7a;font-size:13px;margin:6px 0 0">Événement récurrent : seule cette occurrence sera modifiée.</p>' : '')+
+      w2Field('Titre','<input id="w2-title" style="'+w2In+'" value="'+w2e(it?it.title:'')+'" placeholder="Ex. Orthophoniste M">')+
+      w2Field('Calendrier','<select id="w2-cal" style="'+w2In+'"'+(it?' disabled':'')+'>'+cals.map(c=>'<option value="'+w2e(c.id)+'"'+(c.id===calId?' selected':'')+'>'+w2e(c.name)+'</option>').join('')+'</select>')+
+      '<label style="display:flex;align-items:center;gap:10px;margin:14px 0 0;font-size:15px"><input id="w2-allday" type="checkbox" '+(allday?'checked':'')+' onchange="document.getElementById(\'w2-times\').style.display=this.checked?\'none\':\'flex\'"> Toute la journée</label>'+
+      '<div style="display:flex;gap:10px">'+w2Field('Début','<input id="w2-sd" type="date" style="'+w2In+'" value="'+sd+'">')+'<div id="w2-times" style="display:'+(allday?'none':'flex')+';gap:10px;flex:1">'+w2Field('Heure','<input id="w2-st" type="time" style="'+w2In+'" value="'+st+'">')+'</div></div>'+
+      '<div style="display:flex;gap:10px">'+w2Field('Fin','<input id="w2-ed" type="date" style="'+w2In+'" value="'+ed+'">')+'<div style="flex:1;display:'+(allday?'none':'flex')+'" id="w2-times2">'+w2Field('Heure','<input id="w2-et" type="time" style="'+w2In+'" value="'+et+'">')+'</div></div>'+
+      w2Field('Lieu','<input id="w2-place" style="'+w2In+'" value="'+w2e(it?it.place:'')+'" placeholder="Commune ou adresse">')+
+      w2Field('Notes','<textarea id="w2-desc" rows="3" style="'+w2In+'">'+w2e(it?it.desc:'')+'</textarea>')+
+      (it ? '' : w2Field('Répétition','<select id="w2-rep" style="'+w2In+'">'+repOpts.map(o=>'<option value="'+o[0]+'">'+o[1]+'</option>').join('')+'</select>')+
+        w2Field('Répéter jusqu\'au (facultatif)','<input id="w2-until" type="date" style="'+w2In+'">'))+
+      w2Field('Icône','<div style="display:flex;gap:10px;align-items:center"><button type="button" id="w2-iconbtn" onclick="w2PickIcon()" style="min-width:56px;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--soft);font-size:24px;cursor:pointer">'+(W2.icon||'＋')+'</button><span style="color:var(--muted);font-size:13px">Sans choix : icône automatique d\'après le titre.</span></div>')+
+      '<div id="w2-icons"></div>'+
+      '<div id="w2-err" style="color:#ff8d8d;font-size:13.5px;margin-top:10px"></div>'+
+      '<div style="display:flex;gap:10px;margin-top:16px">'+w2Btn('Annuler','w2Close()')+w2Btn(it?'Enregistrer':'Créer','w2Save()','primary')+'</div>');
+    // le bloc d'heure de fin suit la case « Toute la journée »
+    document.getElementById('w2-allday').addEventListener('change', e => { document.getElementById('w2-times2').style.display = e.target.checked ? 'none' : 'flex'; });
+  }
+  window.w2Open = w2Open;
+
+  function w2PickIcon() {
+    const box = document.getElementById('w2-icons'); if (!box) return;
+    if (box.innerHTML) { box.innerHTML = ''; return; }
+    box.innerHTML = '<input id="w2-isearch" type="search" placeholder="Chercher (ping-pong, dentiste…)" oninput="w2IconFilter(this.value)" style="'+w2In+';margin-top:8px"><div id="w2-igroups" style="max-height:230px;overflow:auto;margin-top:6px"></div>';
+    w2IconFilter('');
+  }
+  function w2IconFilter(q) {
+    const norm = t => String(t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+    const n = norm(q).trim();
+    const html = EV_ICON_GROUPS.map(([name, items]) => {
+      const shown = n ? items.filter(([ic, kw]) => norm(kw).includes(n) || norm(name).includes(n)) : items;
+      if (!shown.length) return '';
+      return '<div style="font-size:11.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--muted);margin:8px 2px 2px">'+w2e(name)+'</div><div style="display:flex;flex-wrap:wrap;gap:6px">'+
+        shown.map(([ic]) => '<button type="button" onclick="w2SetIcon(\''+ic+'\')" style="width:42px;height:42px;border-radius:10px;border:2px solid '+(W2.icon===ic?'var(--accent)':'transparent')+';background:var(--soft);font-size:22px;cursor:pointer">'+ic+'</button>').join('')+'</div>';
+    }).join('');
+    const g = document.getElementById('w2-igroups'); if (g) g.innerHTML = html || '<div style="color:var(--muted);font-size:13px">Aucune icône trouvée</div>';
+  }
+  function w2SetIcon(ic) { W2.icon = ic; const b = document.getElementById('w2-iconbtn'); if (b) b.textContent = ic; const box = document.getElementById('w2-icons'); if (box) box.innerHTML = ''; }
+  Object.assign(window, { w2PickIcon, w2IconFilter, w2SetIcon });
+
+  async function w2Api(method, path, body) {
+    const tok = await gEnsure(); if (!tok) throw new Error('Google non connecté sur cet appareil.');
+    const res = await fetch('https://www.googleapis.com/calendar/v3/' + path, {
+      method, headers: { 'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined
+    });
+    if (res.status === 204) return {};
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = (j.error && j.error.message) || res.statusText;
+      if (res.status === 403) throw new Error('Google refuse l\'écriture (' + msg + '). Il faudra peut-être reconnecter Google Agenda avec l\'autorisation de modifier.');
+      throw new Error('Google : ' + res.status + ' ' + msg);
+    }
+    return j;
+  }
+
+  async function w2Save() {
+    const it = W2.item, v = id => document.getElementById(id);
+    const err = m => { v('w2-err').textContent = m; };
+    const title = v('w2-title').value.trim(); if (!title) return err('Le titre est obligatoire.');
+    const cal = v('w2-cal').value, allday = v('w2-allday').checked;
+    const sd = v('w2-sd').value, ed = v('w2-ed').value || sd;
+    if (!sd) return err('Indiquez la date de début.');
+    if (ed < sd) return err('La fin doit être après le début.');
+    const st = v('w2-st').value || '09:00', et = v('w2-et').value || '10:00';
+    if (!allday && ed === sd && et <= st) return err('L\'heure de fin doit être après le début.');
+    const body = { summary: title, location: v('w2-place').value.trim() || null, description: v('w2-desc').value.trim() || null,
+      extendedProperties: { private: { v2icon: W2.icon || null } } };
+    if (allday) { body.start = { date: sd, dateTime: null, timeZone: null }; body.end = { date: addDays(ed, 1), dateTime: null, timeZone: null }; }
+    else { body.start = { dateTime: sd+'T'+st+':00', timeZone: 'Europe/Paris', date: null }; body.end = { dateTime: ed+'T'+et+':00', timeZone: 'Europe/Paris', date: null }; }
+    if (!it) {
+      const rep = v('w2-rep').value;
+      if (rep) {
+        const rule = rep === 'W2' ? 'FREQ=WEEKLY;INTERVAL=2' : 'FREQ=' + rep;
+        const until = v('w2-until').value;
+        let u = ''; if (until) u = allday ? ';UNTIL=' + until.replace(/-/g,'') : ';UNTIL=' + new Date(until+'T23:59:59').toISOString().replace(/[-:]/g,'').replace(/\.\d+/,'');
+        body.recurrence = ['RRULE:' + rule + u];
+      }
+    }
+    const btn = document.querySelector('#w2-sheet button[onclick="w2Save()"]'); if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement…'; }
+    try {
+      if (it) await w2Api('PATCH', 'calendars/' + encodeURIComponent(it.cal) + '/events/' + encodeURIComponent(it.id), body);
+      else {
+        // à la création : pas de champs nuls inutiles
+        for (const k of ['start','end']) for (const f of Object.keys(body[k])) if (body[k][f] === null) delete body[k][f];
+        if (body.location === null) delete body.location; if (body.description === null) delete body.description;
+        if (!W2.icon) delete body.extendedProperties;
+        await w2Api('POST', 'calendars/' + encodeURIComponent(cal) + '/events', body);
+        try { localStorage.setItem('v2_lastcal', cal); } catch(_) {}
+      }
+      w2Close(); toast(it ? 'Modifié dans Google Agenda ✓' : 'Créé dans Google Agenda ✓');
+      await window.gFetch();
+    } catch (e) { err(e.message || String(e)); if (btn) { btn.disabled = false; btn.textContent = it ? 'Enregistrer' : 'Créer'; } }
+  }
+  window.w2Save = w2Save;
+
+  async function w2Delete(id) {
+    const it = w2Find(id); if (!it) return;
+    if (!confirm('Supprimer « ' + it.title + ' » de Google Agenda ?' + (it.rec ? '\n\nSeule cette occurrence est supprimée.' : '') + '\n\nCette action est visible partout (Maisonnée, téléphones).')) return;
+    try {
+      await w2Api('DELETE', 'calendars/' + encodeURIComponent(it.cal) + '/events/' + encodeURIComponent(it.id));
+      w2Close(); toast('Supprimé de Google Agenda ✓');
+      await window.gFetch();
+    } catch (e) { toast(e.message || String(e)); }
+  }
+  window.w2Delete = w2Delete;
 
   // Exposer sbLogin pour l'onclick HTML (remplace le stub défini dans le script principal)
   window.sbLogin = sbLoginImpl;
