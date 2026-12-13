@@ -2,7 +2,7 @@
  * rrule-adapter.js — Maisonnée Agenda V2 (v2)
  * Bidirectionnel : chaînes legacy Maisonnée ↔ RruleObj ↔ RFC 5545 Google
  * Aucune dépendance externe. Aucun appel réseau. Autonome.
- * Périmètre : maison/essai/agenda-v2/adapters/ uniquement.
+ * Périmètre : maison/agenda/adapters/ uniquement.
  *
  * Corrections v2 :
  *  1. BYDAY=MO pour MONTHLY → monthType='allWeekdays' (tous les lundis du mois, pas seulement le 1er)

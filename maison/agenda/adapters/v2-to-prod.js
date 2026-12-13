@@ -10,7 +10,7 @@
  *  - repeat est dérivé pour maintenir la compatibilité avec app.js / cal.js.
  *  - Les RRULE avancées dégradent repeat vers le plus proche équivalent simple.
  *  - Pas de dépendance externe. Pas d'appel réseau.
- *  - Périmètre : maison/essai/agenda-v2/adapters/ uniquement.
+ *  - Périmètre : maison/agenda/adapters/ uniquement.
  *  - Branche : preview/agenda-v2 uniquement.
  */
 

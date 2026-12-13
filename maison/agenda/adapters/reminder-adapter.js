@@ -3,7 +3,7 @@
  * Adapter : anciens entiers Maisonnée ↔ objets V2 du prototype ↔ payload Google Calendar
  * Aucune dépendance externe. Aucun appel réseau. Autonome.
  * Ne modifie PAS google-reminders.js ni aucun fichier de production.
- * Périmètre : maison/essai/agenda-v2/adapters/ uniquement.
+ * Périmètre : maison/agenda/adapters/ uniquement.
  */
 
 'use strict';

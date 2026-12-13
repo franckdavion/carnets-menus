@@ -7,7 +7,7 @@
  *  - Les IDs Supabase réels (membres, événement) sont conservés tels quels.
  *  - Priorité à rrule_json (Phase 0+) sur repeat (legacy).
  *  - Pas de dépendance externe. Pas d'appel réseau.
- *  - Périmètre : maison/essai/agenda-v2/adapters/ uniquement.
+ *  - Périmètre : maison/agenda/adapters/ uniquement.
  *  - Branche : preview/agenda-v2 uniquement.
  */
 
