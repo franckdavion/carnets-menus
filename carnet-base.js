@@ -162,11 +162,24 @@ function cmSlotOnShopList(s){
   const st=s.mealState;
   return st==="En courses"||st==="Courses faites";
 }
+// Résultat mémorisé : cette fonction est appelée des centaines de milliers de fois à l'ouverture de Courses (Maisonnée lente).
+const _cmSdkCache=new Map();
 function cmSlotDayKey(k,week){
   const day=k&&String(k).split("|")[0], i=DAYS.indexOf(day);
   if(i<0) return "";
-  const w=week||curWeek;
-  try{ return ymd(addDays(parseYmd(w),i)); }catch(e){ return ""; }
+  const w=week||curWeek, ck=w+"|"+i;
+  let v=_cmSdkCache.get(ck);
+  if(v!==undefined) return v;
+  try{ v=ymd(addDays(parseYmd(w),i)); }catch(e){ return ""; }
+  if(_cmSdkCache.size>3000)_cmSdkCache.clear();
+  _cmSdkCache.set(ck,v);
+  return v;
+}
+// Clés de semaine pouvant contenir le jour « key » (semaine + n jours = key, n de 0 à 6) : évite de balayer toutes les semaines.
+function cmWeekKeysFor(key){
+  const out=new Set();
+  try{const d=parseYmd(key);for(let i=0;i<7;i++)out.add(ymd(addDays(d,-i)));}catch(e){}
+  return out;
 }
 function shopSlotRecipeIds(sl){
   const ids=[];
@@ -267,7 +280,9 @@ function shopDayEntryForKey(key){
   if(!key||!/^\d{4}-\d{2}-\d{2}$/.test(String(key))) return null;
   const d=parseYmd(key);
   let wk=null, n=0, locked=0, dn="";
+  const cand=cmWeekKeysFor(key);
   for(const [weekKey,slots] of Object.entries((menu&&menu.weeks)||{})){
+    if(!cand.has(weekKey)) continue;
     for(const [sk,sl] of Object.entries(slots||{})){
       if(String(sk).indexOf("__")===0||!sl) continue;
       if(cmSlotDayKey(sk,weekKey)!==key) continue;
@@ -301,7 +316,9 @@ function shopDatesExtended(){
 function cmShopOldestDay(){const t=new Date();return ymd(addDays(new Date(t.getFullYear(),t.getMonth(),t.getDate()),-2));}
 function cmDayHasOpenShopping(key){
   if(!key||key<cmShopOldestDay()) return false;
+  const cand=cmWeekKeysFor(key);
   for(const [weekKey,slots] of Object.entries((menu&&menu.weeks)||{})){
+    if(!cand.has(weekKey)) continue;
     for(const [sk,sl] of Object.entries(slots||{})){
       if(String(sk).indexOf("__")===0||!sl||sl.__removed) continue;
       if(cmSlotDayKey(sk,weekKey)!==key) continue;
@@ -315,7 +332,9 @@ function cmDayHasOpenShopping(key){
 function cmDayHasListableShopping(key){
   if(!key||key<cmShopOldestDay()) return false;
   if(cmDayHasOpenShopping(key)) return true;
+  const cand=cmWeekKeysFor(key);
   for(const [weekKey,slots] of Object.entries((menu&&menu.weeks)||{})){
+    if(!cand.has(weekKey)) continue;
     for(const [sk,sl] of Object.entries(slots||{})){
       if(String(sk).indexOf("__")===0||!sl||sl.__removed) continue;
       if(cmSlotDayKey(sk,weekKey)!==key) continue;

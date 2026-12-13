@@ -1535,6 +1535,18 @@ async function refreshCarnetPlan() {
   const owner = S.hh && S.hh.carnet_user;
   if (mode !== "cloud" || !sb || !owner) return;
   try {
+    // Sondage léger : si le serveur n'a rien changé depuis la dernière fois (cas de presque tous les sondages),
+    // inutile de retélécharger les ~76 Ko du menu ni de refusionner dans le Carnet.
+    try {
+      const peek = await sb.from("user_state").select("updated_at").eq("user_id", owner).maybeSingle();
+      const pu = peek && peek.data && peek.data.updated_at;
+      const win = window.CK && window.CK.frame && window.CK.frame.contentWindow;
+      if (pu && pu === window.mzPlanSeen && S.carnetPlan && S.carnetPlan.weeks && Array.isArray(S.carnetPlan.trips) && S.carnetPlan.trips.length
+          && window.mzPlanPushedAt === pu && window.mzPlanPushedWin === win) {
+        mzRtBump("meals");
+        return;
+      }
+    } catch (_) {}
     const { data, error } = await sb.from("user_state").select("menu,updated_at").eq("user_id", owner).maybeSingle();
     if (error) throw error;
     const seen = data && data.updated_at;

@@ -1691,6 +1691,8 @@ function mzPushPlanIntoCarnet(opts) {
       }
       if(typeof cmStoreMenuRaw==="function")cmStoreMenuRaw(menu);
       else if(typeof LS!=="undefined")LS.set("cm_menu",menu);})()`);
+    window.mzPlanPushedAt = S.carnetPlan.updatedAt;
+    window.mzPlanPushedWin = CK.frame.contentWindow;
   } catch (e) {}
 }
 function slotViewFilled(x) {
