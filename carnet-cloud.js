@@ -583,7 +583,11 @@ async function cloudPull(){const sb=cloud.sb,uid=cloud.user.id;
     for(const x of fill||[])applyRecipeRow(x);
   }
   // recipes removed from the common book by their author
-  const{data:ids}=await sb.from("recipes").select("legacy_id");if(ids){const live=new Set(ids.map(x=>x.legacy_id));for(const[id,r]of Object.entries(recipes))if(r.cloudAuthor&&r.cloudAuthor!==uid&&!live.has(id))delete recipes[id];}
+  /* Vérification des suppressions : toutes les 30 min seulement (la liste des ~960 identifiants pèse ≈ 40 Ko à chaque fois). */
+  if(Date.now()-Number(LS.get("cm_rec_gc_at",0)||0)>=18e5){
+    const{data:ids}=await sb.from("recipes").select("legacy_id");
+    if(ids){LS.set("cm_rec_gc_at",Date.now());const live=new Set(ids.map(x=>x.legacy_id));for(const[id,r]of Object.entries(recipes))if(r.cloudAuthor&&r.cloudAuthor!==uid&&!live.has(id))delete recipes[id];}
+  }
   {const po=LS.get("cm_priv_other",{});let n=0;for(const id in po)if(recipes[id]){PRIV_F.forEach(k=>delete recipes[id][k]);Object.assign(recipes[id],po[id]);delete po[id];n++;}if(n)LS.set("cm_priv_other",po);}
   // my photos already online: the phone no longer keeps its own copy (they are shown from the household's storage)
   {const m=Object.assign({},LS.get(RPH,{})),PH=LS.get("cm_cloud_photos",{});let n=0;for(const id of Object.keys(m)){const r=recipes[id];
