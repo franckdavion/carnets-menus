@@ -1767,8 +1767,18 @@ async function mzPollShopAdds() {
   mzShopPollBusy = true;
   const pollSeq = ++mzShopApplySeq;
   try {
+    /* Économie de données : coup d'œil sur le compteur de révision des courses (quelques octets).
+       La liste complète (≈ 24 Ko) n'est relue que si ce compteur a bougé, ou au plus tard toutes les 2 minutes. */
+    let peekRev = null;
+    try {
+      const pk = await sb.from("households").select("shopping_rev").eq("id", S.hh.id).maybeSingle();
+      peekRev = pk && pk.data && pk.data.shopping_rev != null ? pk.data.shopping_rev : null;
+    } catch (_) {}
+    const nowMs = Date.now();
+    if (peekRev !== null && peekRev === window.mzShopRevSeen && nowMs - (window.mzShopFullAt || 0) < 120000) return;
     const {data,error}=await sb.from("shopping_items").select("*").eq("household_id",S.hh.id);
     if(error) return;
+    window.mzShopRevSeen = peekRev; window.mzShopFullAt = nowMs;
     const before=JSON.stringify((S.shop||[]).map(x=>[x.id,x.done,x.name,x.qty,x.updated_at||x.added_at||""]));
     const known=new Set((S._shopServer||[]).map(x=>x.id));
     for(const row of data||[]) {
