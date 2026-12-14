@@ -145,7 +145,7 @@ textarea.input{min-height:84px;resize:vertical;}
 .day-card.today{border-color:var(--accent);box-shadow:inset 4px 0 0 var(--accent);}
 .day-card header{display:flex;justify-content:space-between;align-items:baseline;padding:12px 14px 4px;}
 .day-card header h3 span{font-weight:500;color:var(--muted);font-family:var(--body);font-size:15px;margin-left:6px;}
-.slot{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:12px 14px;min-height:54px;-webkit-touch-callout:none;user-select:none;}
+.slot{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:12px 14px;min-height:54px;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:pan-y;}
 .slot:first-of-type{border-top:0;}
 .slot b{flex:none;width:44px;font-size:14px;color:var(--muted);}
 .slot .what{flex:1;min-width:0;}
@@ -3800,3 +3800,17 @@ details.fam-group .fam-body>h2{display:none;}
 details.fam-group .fam-sub{margin:16px 2px 6px;font-size:14px;letter-spacing:.02em;color:#bcd6f2;font-weight:700;}
 details.fam-group .fam-body .card{margin-top:6px;}
 @media(prefers-reduced-motion:reduce){details.fam-group .fam-chev{transition:none;}}
+
+/* Appui long (appui-long.js). Safari ne connaît que -webkit-user-select : sans lui, l'iPhone sélectionne le mot sous le doigt. */
+button,summary,.btn{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
+.mz-wallet-mosaic-card,.mz-wallet-mosaic-card *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none;}
+.mz-appui-garde body *:not(input):not(textarea){-webkit-user-select:none!important;user-select:none!important;-webkit-touch-callout:none!important;}
+.slot,.mz-wallet-mosaic-card{transition:background-color .18s ease,transform .18s ease;}
+.slot.mz-appui{background-color:rgba(90,175,255,.28);}
+.mz-wallet-mosaic-card.mz-appui{transform:scale(.95);}
+.mz-shop-store .cx-item{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;}
+.mz-shop-store .cx-item.mz-appui{box-shadow:inset 0 0 0 100px rgba(90,175,255,.22);}
+@media (prefers-reduced-motion:reduce){.mz-wallet-mosaic-card.mz-appui{transform:none;}}
+.r-menu{display:flex;flex-direction:column;gap:12px;padding-bottom:6px;}
+.r-menu-nom{margin:2px 2px 0;color:#d7e8fb;font-size:16px;font-weight:650;line-height:1.35;}
+.r-menu .mf-liste button{min-height:56px;}

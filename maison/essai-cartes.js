@@ -1033,43 +1033,9 @@
   }
   /* Appui long uniquement sur les tuiles de la mosaïque. Annuler dès que
      l'utilisateur fait défiler la liste, pour éviter les ouvertures involontaires. */
-  let walletHold = null, walletSuppressClick = null;
-  function walletStopHold() {
-    if (walletHold?.timer) clearTimeout(walletHold.timer);
-    walletHold = null;
-  }
-  document.addEventListener("pointerdown", event => {
-    const tile = event.target.closest(".mz-wallet-mosaic-card[data-wallet='open']");
-    if (!tile || (event.pointerType === "mouse" && event.button !== 0)) return;
-    walletStopHold();
-    const id = tile.dataset.id, pointerId = event.pointerId;
-    walletHold = {
-      id, pointerId, x: event.clientX, y: event.clientY,
-      timer: setTimeout(() => {
-        const still = walletHold;
-        if (!still || still.id !== id || still.pointerId !== pointerId) return;
-        walletSuppressClick = {id, expires: Date.now() + 1600};
-        walletStopHold();
-        fullscreen(lookup(id), true);
-      }, 650)
-    };
-  }, {passive: true});
-  document.addEventListener("pointermove", event => {
-    if (!walletHold || event.pointerId !== walletHold.pointerId) return;
-    if (Math.hypot(event.clientX - walletHold.x, event.clientY - walletHold.y) > 12)
-      walletStopHold();
-  }, {passive: true});
-  document.addEventListener("pointerup", walletStopHold, {passive: true});
-  document.addEventListener("pointercancel", walletStopHold, {passive: true});
-  window.addEventListener("scroll", walletStopHold, {passive: true});
-  document.addEventListener("contextmenu", event => {
-    const tile = event.target.closest(".mz-wallet-mosaic-card[data-wallet='open']");
-    if (!tile) return;
-    event.preventDefault();
-    if (walletSuppressClick?.id === tile.dataset.id && Date.now() < walletSuppressClick.expires) return;
-    walletSuppressClick = {id: tile.dataset.id, expires: Date.now() + 1600};
-    walletStopHold();
-    fullscreen(lookup(tile.dataset.id), true);
+  window.mzAppuiLong({
+    cible: event => event.target.closest?.(".mz-wallet-mosaic-card[data-wallet='open']") || null,
+    ouvrir: tile => fullscreen(lookup(tile.dataset.id), true)
   });
   function editCard(c) {
     if (!c) return;
@@ -1158,12 +1124,6 @@
     if (!button) return;
     event.preventDefault(); event.stopPropagation();
     const cmd = button.dataset.wallet, card = lookup(button.dataset.id);
-    if (cmd === "open" && walletSuppressClick?.id === button.dataset.id &&
-        Date.now() < walletSuppressClick.expires) {
-      walletSuppressClick = null;
-      event.stopImmediatePropagation();
-      return;
-    }
     if (cmd === "cardMenu") {
       const dlg = document.getElementById("mz-wallet-dialog");
       const opened = !dlg?.querySelector("#mz-wallet-card-menu")?.hidden;

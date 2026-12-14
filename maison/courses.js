@@ -1684,7 +1684,7 @@ function cxDaySheet(d, fresh) {
 
 /* Renommage du mode magasin : appui long, sans toucher aux identifiants
    d'achats, coches, quantités ou ingrédients des recettes. */
-let cxRenameState=null,cxHoldTimer=null,cxHoldStart=null,cxHoldUsed=null;
+let cxRenameState=null;
 function cxRenameOpen(button){
   if(!CK.ready||view!=="courses")return;
   const ref=String(button?.dataset?.ref||""),D=cxData();
@@ -1703,39 +1703,16 @@ function cxRenameOpen(button){
   const input=document.querySelector('#sheet form[data-form="cxRename"] input[name="name"]');
   if(input)try{input.focus({preventScroll:true});input.setSelectionRange(input.value.length,input.value.length)}catch(_){}
 }
-function cxHoldClear(){if(cxHoldTimer!==null)clearTimeout(cxHoldTimer);cxHoldTimer=null;cxHoldStart=null}
-const cxHoldName=e=>e.target?.closest?.(".mz-shop-store:not(.mz-shop-offline) .cx-name[data-ref]")||null;
-document.addEventListener("pointerdown",e=>{
-  if(view!=="courses"||e.button!==0||e.isPrimary===false)return;
-  const b=cxHoldName(e);if(!b)return;
+/* Toute la ligne de l'article réagit, sauf la coche et les petits boutons. */
+mzAppuiLong({cible:e=>{
+  if(view!=="courses")return null;
+  const row=e.target?.closest?.(".mz-shop-store:not(.mz-shop-offline) .cx-item");if(!row)return null;
+  const bouton=e.target.closest("button, a, input, select");
+  if(bouton&&!bouton.matches(".cx-name"))return null;
   /* Rename carnet (k:) nécessite CK ; manuels (x:) E3 via S.shop même sans iframe. */
-  const ref=b.getAttribute("data-ref")||"";
-  if(ref.startsWith("k:")&&!(typeof CK!=="undefined"&&CK&&CK.ready))return;
-  cxHoldClear();cxHoldStart={button:b,pointer:e.pointerId,x:e.clientX,y:e.clientY};
-  cxHoldTimer=setTimeout(()=>{
-    const p=cxHoldStart;if(!p||!p.button.isConnected)return;
-    cxHoldUsed={button:p.button,until:Date.now()+1300};cxHoldClear();
-    try{navigator.vibrate?.(12)}catch(_){}
-    cxRenameOpen(p.button);
-  },600);
-},{passive:true});
-document.addEventListener("pointermove",e=>{
-  if(cxHoldStart&&cxHoldStart.pointer===e.pointerId&&Math.hypot(e.clientX-cxHoldStart.x,e.clientY-cxHoldStart.y)>12)cxHoldClear();
-},{passive:true});
-document.addEventListener("pointerup",e=>{if(cxHoldStart?.pointer===e.pointerId)cxHoldClear()},{passive:true});
-document.addEventListener("pointercancel",cxHoldClear,{passive:true});
-document.addEventListener("scroll",cxHoldClear,{capture:true,passive:true});
-document.addEventListener("contextmenu",e=>{
-  const b=cxHoldName(e);if(!b)return;e.preventDefault();
-  if(!cxHoldUsed||cxHoldUsed.button!==b||Date.now()>cxHoldUsed.until){
-    cxHoldUsed={button:b,until:Date.now()+1300};cxHoldClear();cxRenameOpen(b);
-  }
-},true);
-document.addEventListener("click",e=>{
-  const b=cxHoldName(e);
-  if(!b||!cxHoldUsed||cxHoldUsed.button!==b||Date.now()>cxHoldUsed.until)return;
-  cxHoldUsed=null;e.preventDefault();e.stopImmediatePropagation();
-},true);
+  const ref=row.querySelector(".cx-name[data-ref]")?.getAttribute("data-ref")||"";
+  return !ref||(ref.startsWith("k:")&&!(typeof CK!=="undefined"&&CK&&CK.ready))?null:row;
+},ouvrir:row=>cxRenameOpen(row.querySelector(".cx-name[data-ref]"))});
 document.addEventListener("submit",async e=>{
   const form=e.target.closest?.('form[data-form="cxRename"]');if(!form)return;
   e.preventDefault();e.stopImmediatePropagation();

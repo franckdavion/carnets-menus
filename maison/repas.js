@@ -2060,18 +2060,18 @@ function rQuickSheet(k) {
   const title = `${dn || ""} ${m || ""}`;
   if (!slotViewFilled(x)) { mealSlotSheet(k); return; }
   const name = x.name || x.note || (x.left ? "Restes" : "Ce repas");
-  openSheet(title, `<p class="muted small" style="margin-top:6px">${esc(name)}</p>
-    <div class="btns" style="flex-direction:column;align-items:stretch;gap:8px;margin-top:12px">
-      <button type="button" class="btn primary block" data-act="rChoose" data-v="${esc(k)}" data-r="main">Choisir un autre plat</button>
-      <button type="button" class="btn block" data-act="rNote" data-v="${esc(k)}">✏️ Noter un repas</button>
-      <button type="button" class="btn block" data-act="rLeft" data-v="${esc(k)}">🥡 Restes</button>
-      <button type="button" class="btn block" data-act="rMove" data-v="${esc(k)}">📅 Déplacer ce repas</button>
-      <button type="button" class="btn danger block" data-act="rRemoveChoose" data-v="${esc(k)}">Retirer ce repas</button>
+  openSheet(title, `<div class="mf r-menu">
+    <p class="r-menu-nom">${esc(name)}</p>
+    <div class="mf-liste">
+      <button type="button" data-act="rChoose" data-v="${esc(k)}" data-r="main"><i>🔁</i>Choisir un autre plat</button>
+      <button type="button" data-act="rMove" data-v="${esc(k)}"><i>📅</i>Déplacer ce repas</button>
+      <button type="button" data-act="rLeft" data-v="${esc(k)}"><i>🥡</i>Restes</button>
+      <button type="button" data-act="rNote" data-v="${esc(k)}"><i>✏️</i>Noter un repas</button>
     </div>
-    <div class="sheet-sticky btns"><button type="button" class="btn block" data-act="closeSheet">Annuler</button></div>`);
+    <div class="mf-liste">
+      <button type="button" class="mf-retirer" data-act="rRemoveChoose" data-v="${esc(k)}"><i>🗑️</i>Retirer ce repas</button>
+    </div></div>`, { compact: true });
 }
-let rSlotHoldT = null, rSlotHoldStart = null, rSlotHoldUsed = null, rSlotDown = null;
-function rSlotHoldClear() { if (rSlotHoldT != null) clearTimeout(rSlotHoldT); rSlotHoldT = null; rSlotHoldStart = null; }
 function rSlotHoldTarget(e) {
   if (view !== "repas" || (e.target && e.target.closest && e.target.closest("#sheet"))) return null;
   const b = e.target && e.target.closest && e.target.closest('.slot[data-act="rSlot"]');
@@ -2120,49 +2120,7 @@ async function rApplyRelocation(opts) {
   }
   return res;
 }
-document.addEventListener("pointerdown", e => {
-  if (e.button !== 0 || e.isPrimary === false) return;
-  const b = rSlotHoldTarget(e); if (!b) return;
-  rSlotHoldClear();
-  rSlotDown = { pointer: e.pointerId, k: b.dataset.v, ts: e.timeStamp };
-  rSlotHoldStart = { button: b, k: b.dataset.v, pointer: e.pointerId, x: e.clientX, y: e.clientY };
-  rSlotHoldT = setTimeout(() => {
-    const p = rSlotHoldStart; if (!p || !p.button.isConnected) return;
-    rSlotHoldUsed = { button: p.button, until: Date.now() + 1400, k: p.k, timer: true };
-    rSlotHoldClear();
-    try { navigator.vibrate?.(12); } catch (_) {}
-    rQuickSheet(p.k);
-  }, 520);
-}, { passive: true });
-document.addEventListener("pointermove", e => {
-  if (rSlotHoldStart && rSlotHoldStart.pointer === e.pointerId && Math.hypot(e.clientX - rSlotHoldStart.x, e.clientY - rSlotHoldStart.y) > 12) rSlotHoldClear();
-}, { passive: true });
-document.addEventListener("pointerup", e => {
-  if (rSlotDown && rSlotDown.pointer === e.pointerId && rSlotHoldUsed && rSlotHoldUsed.timer && rSlotHoldUsed.k === rSlotDown.k && e.timeStamp - rSlotDown.ts < 420) {
-    rSlotHoldUsed = null;
-    try { if (typeof closeSheet === "function") closeSheet(); } catch (_) {}
-  }
-  if (rSlotDown && rSlotDown.pointer === e.pointerId) rSlotDown = null;
-  if (rSlotHoldStart && rSlotHoldStart.pointer === e.pointerId) rSlotHoldClear();
-}, { passive: true });
-document.addEventListener("pointercancel", rSlotHoldClear, { passive: true });
-document.addEventListener("scroll", rSlotHoldClear, { capture: true, passive: true });
-document.addEventListener("contextmenu", e => {
-  const b = rSlotHoldTarget(e); if (!b) return;
-  e.preventDefault();
-  if (!rSlotHoldUsed || rSlotHoldUsed.button !== b || Date.now() > rSlotHoldUsed.until) {
-    rSlotHoldUsed = { button: b, until: Date.now() + 1400 };
-    rSlotHoldClear();
-    rQuickSheet(b.dataset.v);
-  }
-}, true);
-document.addEventListener("click", e => {
-  const b = rSlotHoldTarget(e);
-  if (!b || !rSlotHoldUsed || rSlotHoldUsed.button !== b || Date.now() > rSlotHoldUsed.until) return;
-  rSlotHoldUsed = null;
-  e.preventDefault();
-  e.stopImmediatePropagation();
-}, true);
+mzAppuiLong({ cible: rSlotHoldTarget, ouvrir: b => rQuickSheet(b.dataset.v), annuler: () => { try { closeSheet(); } catch (_) {} } });
 function openHomeRecipe(id) {
   if (!id) return;
   const show = () => homeRecipeSheet(homeRecipeFromCarnet(id) || homeRecipeFromBook(id));

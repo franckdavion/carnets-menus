@@ -1918,6 +1918,7 @@ function softRender() {
   clearTimeout(softRenderDebounce);
   softRenderDebounce = setTimeout(() => {
     softRenderDebounce = null;
+    if (typeof mzAppuiEnCours === "function" && mzAppuiEnCours()) { softRender(); return; } // pas sous un doigt qui appuie
     if ($("#sheet").open || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) {
       pending = true;
       return;
