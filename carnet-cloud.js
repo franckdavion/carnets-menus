@@ -538,8 +538,12 @@ let stateSeen="",peekN=0;
 const sameStamp=(a,b)=>!!a&&!!b&&(a===b||Date.parse(a)===Date.parse(b));
 async function cloudPeek(){try{const{data}=await cloud.sb.from("user_state").select("updated_at").eq("user_id",stateUid()).maybeSingle();
   const u=(data&&data.updated_at)||"";if(u&&sameStamp(u,stateSeen))return false;stateSeen=u;return true;}catch(e){return true;}}
+/* Économie de données : la synchronisation complète (menu ≈ 83 Ko + liste des recettes) ne part plus toutes les 10 s.
+   Elle part si le serveur a changé (coup d'œil léger), s'il reste des changements locaux à envoyer, ou au plus tard toutes les 3 minutes. */
+let cmLastFullSync=0;
 setInterval(async()=>{if(!pageVisible()||!cloudOn()||!cloud.owner||cloud.busy||bgIdle())return;
-  peekN=(peekN+1)%2;if(peekN===0||await cloudPeek())cloudSync();},5e3);
+  const changed=await cloudPeek();
+  if(changed||LS.get("cm_cloud_dirty",false)||Date.now()-cmLastFullSync>=18e4)cloudSync();},5e3);
 async function cloudPull(){const sb=cloud.sb,uid=cloud.user.id;
   // 1. the carnet (menus, courses, cave, favourites…): shared by the household, merged with what changed here
   const{data:st}=await sb.from("user_state").select("menu,updated_at,menu_rev").eq("user_id",stateUid()).maybeSingle();
@@ -609,6 +613,7 @@ async function cloudSync(manual){
   if(cmDemoRepas())return;
   if(!cloudOn())return;
   if(cm96Flight) return cm96Flight;
+  cmLastFullSync=Date.now();
   const before=cm96Lines(), m=$("#ac-sync");
   const pullOnly=cmDiagSuspended();
   cloud.syncErr="";
