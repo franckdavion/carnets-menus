@@ -292,6 +292,22 @@ async function finishTrip(){
     if(slot&&typeof cmMealLines==="function")cmMealLines(slot).forEach(line=>line.keys.forEach(k=>settled.add(String(k).split("#")[0])));
   }
   shopFinishTrimBought(settled);
+  /* Un article non coché qui n'est plus dans la liste après « Courses terminées » (repas marqués « Courses faites »)
+     reste visible : il revient comme article ajouté « non pris », sans doublon. */
+  try{
+    const after=new Set(shopping().map(i=>i.key));
+    const names=new Set((menu.extras||[]).map(x=>String(x&&x.t||"").split(" : ")[0].trim().toLowerCase()));
+    const back=[];
+    for(const i of remaining){
+      if(after.has(i.key))continue;
+      const nm=String(i.n||"").trim().toLowerCase();
+      if(!nm||names.has(nm))continue;
+      names.add(nm);
+      const q=typeof fmt==="function"?fmt(i.q,i.u):"";
+      back.push({t:i.n+(q?" : "+q:""),missed:today});
+    }
+    if(back.length)menu.extras=[...(menu.extras||[]),...back];
+  }catch(e){}
   lastFinish=snap; finishAsk=false;
   if (typeof markShopEdit === "function") markShopEdit();
   $("#storeSheet").hidden=true; render(); saveMenu();
