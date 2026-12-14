@@ -818,8 +818,8 @@ body.embed .mz-fab { bottom: 98px; }
   <div style="max-width:360px;width:100%">
     <div style="text-align:center;margin-bottom:32px">
       <div style="font-size:36px;margin-bottom:12px">📅</div>
-      <div style="font-size:22px;font-weight:700;color:#EEF2F8;margin-bottom:6px">Agenda V2</div>
-      <div style="font-size:14px;color:#8F9BB0">Prévisualisation · Lecture seule</div>
+      <div style="font-size:22px;font-weight:700;color:#EEF2F8;margin-bottom:6px">Agenda</div>
+      <div style="font-size:14px;color:#8F9BB0">Connexion à Maisonnée</div>
     </div>
     <div id="sb-auth-error" style="display:none;background:rgba(246,92,92,0.14);border:1px solid rgba(246,92,92,0.3);border-radius:12px;padding:12px 16px;font-size:14px;color:#FF8080;margin-bottom:16px"></div>
     <input id="sb-auth-email" type="email" autocomplete="email" placeholder="Adresse e-mail"
@@ -3307,7 +3307,9 @@ document.addEventListener('click', e => {
     const loadingEl = document.getElementById('sb-auth-loading');
     if (loadingEl) loadingEl.style.display = 'block';
     try {
-      const { data: { user } } = await sb.auth.getUser();
+      const { data: { user }, error: userErr } = await sb.auth.getUser();
+      // Une panne de réseau n'est pas une déconnexion.
+      if (!user && SB_EMBED && userErr && ![400, 401, 403].includes(userErr.status)) throw userErr;
       if (!user) {
         document.getElementById('sb-auth-overlay').style.display = 'flex';
         if (loadingEl) loadingEl.style.display = 'none';
@@ -3421,6 +3423,7 @@ document.addEventListener('click', e => {
 
     } catch(err) {
       console.error('[Phase1] sbLoadData error', err);
+      if (SB_EMBED && document.getElementById('sb-auth-overlay').style.display !== 'flex') { sbReessayer(); return; }
       sbShowError('Erreur chargement : ' + (err.message || err));
       document.getElementById('sb-auth-overlay').style.display = 'flex';
       const btn = document.getElementById('sb-auth-btn');
@@ -3430,7 +3433,38 @@ document.addEventListener('click', e => {
     }
   }
 
+  // Intégré dans Maisonnée : on prend sa connexion au lieu d'en ouvrir une seconde. Sans réseau, on réessaie, sans demander le mot de passe.
+  const SB_EMBED = new URLSearchParams(location.search).get('embed') === '1';
+  let _sbReprise = null, _sbOuverture = false, _sbAttente = 5000;
+  function sbReessayer() {
+    if (_sbAttente === 5000) toast('Agenda pas à jour : nouvel essai dans un instant…');
+    clearTimeout(_sbReprise); _sbReprise = setTimeout(sbInit, _sbAttente); _sbAttente = Math.min(60000, _sbAttente * 2);
+  }
+  async function sbParentSession() {
+    let ouvrir = null;
+    try { ouvrir = window.parent !== window && window.parent.mzAgendaSession; } catch (_) {}
+    if (!ouvrir) return null;
+    const r = await ouvrir();
+    _sb = r.sb;
+    return r;
+  }
+  window.mzAgendaReprendre = () => {
+    if (document.getElementById('sb-auth-overlay').style.display === 'flex' && !document.getElementById('sb-auth-password').value) sbInit();
+  };
+
   async function sbInit() {
+    if (_sbOuverture) return;
+    _sbOuverture = true;
+    try { await sbInitImpl(); } finally { _sbOuverture = false; }
+  }
+  async function sbInitImpl() {
+    if (SB_EMBED) {
+      try {
+        const r = await sbParentSession();
+        if (r && r.session) { await sbLoadData(); return; }
+        if (r && navigator.onLine === false) { sbReessayer(); return; }
+      } catch (e) { console.warn('[Agenda] connexion de Maisonnée pas encore prête', e); sbReessayer(); return; }
+    }
     const sb = sbGetClient();
     if (!sb) {
       // Supabase CDN non chargé (offline ?) — afficher overlay sans login

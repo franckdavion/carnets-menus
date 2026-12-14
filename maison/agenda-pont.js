@@ -2,7 +2,10 @@
 /* Maisonnée : l'écran Agenda est la page `agenda/` (dans un cadre). Il n'y a plus d'ancien agenda.
    Le cadre est créé une seule fois puis seulement montré/caché, pour garder l'état (vue, date…). */
 (function () {
-  let frame = null;
+  let frame = null, shown = false;
+  /* L'agenda utilise la connexion de Maisonnée (un seul client) : deux connexions séparées se coupaient l'une l'autre
+     et l'agenda redemandait le mot de passe. */
+  window.mzAgendaSession = async () => { const session = await mzReadSession(3); return { sb, session }; };
   const build = () => (window.MZ_BUILD || "0");
 
   const css = document.createElement("style");
@@ -31,7 +34,8 @@
       frame.src = "agenda/?embed=1&b=" + encodeURIComponent(build());
       document.body.appendChild(frame);
     }
-    if (frame) { frame.style.display = show ? "block" : "none"; if (show) place(); }
+    if (frame) { frame.style.display = show ? "block" : "none"; if (show) { place(); if (!shown) try { frame.contentWindow.mzAgendaReprendre?.(); } catch (_) {} } }
+    shown = show;
   }
   window.addEventListener("resize", place);
 

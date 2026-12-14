@@ -1198,7 +1198,11 @@ async function mzAuthStorage() {
     if (lsVal) mzAuthMem[MZ_AUTH_KEY] = lsVal;
   } catch (e) {}
   return {
-    getItem: k => (k in mzAuthMem ? mzAuthMem[k] : null),
+    /* Le Carnet et l'Agenda partagent cette session et peuvent avoir renouvelé le jeton : la valeur enregistrée passe avant la mémoire. */
+    getItem: k => {
+      try { const v = localStorage.getItem(k); if (v) { mzAuthMem[k] = v; return v; } } catch (e) {}
+      return k in mzAuthMem ? mzAuthMem[k] : null;
+    },
     setItem: (k, v) => {
       mzAuthMem[k] = v;
       try { localStorage.setItem(k, v); } catch (e) {}

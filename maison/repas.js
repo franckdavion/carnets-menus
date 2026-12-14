@@ -1956,18 +1956,37 @@ function mzHydrateRecipesFromBook() {
     Object.keys(live || {}).forEach(id => want.add(id));
   } catch (_) {}
   if (!want.size) return;
-  const payload = {};
+  const payload = {}, alias = {}, legacy = new Set(list.map(r => r && r.legacy_id).filter(Boolean));
   for (const r of list) {
     if (!r) continue;
     const keys = [r.legacy_id, r.id, r.id ? "c-" + r.id : ""].filter(Boolean);
     if (!keys.some(id => want.has(id))) continue;
     if (!(Array.isArray(r.ing) && r.ing.length) && !String(r.steps || "").trim()) continue;
     const row = { name: r.name || "", cat: r.cat || "Plat", time: r.time || 0, serves: r.serves || 4, ing: r.ing || [], steps: r.steps || "", image: r.image || null };
-    for (const id of keys) if (want.has(id)) payload[id] = row;
+    for (const id of keys) if (want.has(id)) {
+      payload[id] = row;
+      if (r.legacy_id && id !== r.legacy_id && !legacy.has(id)) alias[id] = r.legacy_id;
+    }
   }
   if (!Object.keys(payload).length) return;
   try {
-    cev(`(()=>{const fill=${JSON.stringify(payload)};
+    /* Un repas cite la recette par son identifiant de base : ce second nom renvoie à la vraie recette du Carnet.
+       Il reste hors des listes et n'est jamais enregistré (sinon la recette apparaît deux fois). Les anciens doubles
+       (identifiant de base, jamais reçus du serveur) sont repris de la même façon. */
+    cev(`(()=>{const fill=${JSON.stringify(payload)},alias=${JSON.stringify(alias)};
+      const full=r=>!!r&&(typeof recipeHasContent==="function"?recipeHasContent(r):!!(r.ing&&r.ing.length));
+      const same=(a,b)=>JSON.stringify([a.ing,a.steps])===JSON.stringify([b.ing,b.steps]);
+      const twins=Object.entries(recipes).filter(([id,r])=>r&&!r.cloudAuthor&&!alias[id]&&/^(c-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id));
+      for(const [id,r] of twins){
+        const t=Object.entries(recipes).filter(([k,x])=>x&&x.cloudAuthor&&x.name===r.name);
+        const hit=t.find(([k,x])=>same(x,r))||t[0];if(hit)alias[id]=hit[0];
+      }
+      for(const [id,real] of Object.entries(alias)){
+        const d=Object.getOwnPropertyDescriptor(recipes,id),o=d&&!d.get?d.value:null;
+        if((d&&d.get)||(o&&o.cloudAuthor)||!full(recipes[real]))continue;
+        if(o&&full(o)&&!same(o,recipes[real])&&typeof LS!=="undefined"){const k=LS.get("cm_alias_retires",{});k[id]=o;LS.set("cm_alias_retires",k);}
+        Object.defineProperty(recipes,id,{configurable:true,enumerable:false,get(){return recipes[real];},set(v){recipes[real]=v;}});
+      }
       for(const [id,row] of Object.entries(fill)){
         const cur=recipes[id];
         const hollow=!cur||(typeof recipeHasContent==="function"?!recipeHasContent(cur):!(cur.ing&&cur.ing.length));
