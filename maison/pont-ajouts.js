@@ -2,7 +2,8 @@
    Constat (12/12/2026) : Maisonnée range les ajouts manuels dans la liste partagée (shopping_items, source « x »),
    le Carnet les range dans son propre état (menu.extras). Rien ne les reliait : un ajout fait d'un côté n'apparaissait jamais de l'autre.
    Ici (Maisonnée, qui connaît les deux), on rapproche les deux listes toutes les quelques secondes :
-   - ajout, coche ou retrait d'un côté → reporté de l'autre ;
+   - ajout ou coche d'un côté → reporté de l'autre ; retrait sur la liste partagée → retiré du Carnet ;
+     jamais d'effacement de la liste partagée depuis ici (15/12/2026) ;
    - on se souvient de ce qui était identique la dernière fois (instantané) pour distinguer « nouveau d'un côté » de « supprimé de l'autre » ;
    - jamais d'effacement sans instantané ; en cas de désaccord sur la coche, le serveur (liste partagée) gagne. */
 (function () {
@@ -54,9 +55,9 @@
           }
           next[k] = { done: sd !== cd && p && sd === p.done ? cd : sd };
         } else if (s && !c) {
-          if (p && carnet.size === 0) next[k] = p;                                    // liste du Carnet vide : suspect, on ne supprime rien
-          else if (p) toServer.push({ op: "del", row: s, key: k });                        // retiré dans le Carnet
-          else { toCarnet.push({ op: "add", t: s.name, done: !!s.done }); next[k] = { done: !!s.done }; }
+          /* 15/12/2026 : ne JAMAIS effacer la liste partagée parce que le Carnet ne l'a pas (sa copie est vidée à chaque
+             synchronisation : chaque ajout faisait disparaître les autres). Un vrai retrait dans le Carnet passe par le registre. */
+          toCarnet.push({ op: "add", t: s.name, done: !!s.done }); next[k] = { done: !!s.done };
         } else if (!s && c) {
           if (p && server.size === 0) next[k] = p;
           else if (p) toCarnet.push({ op: "del", t: c.t });                                // retiré sur la liste partagée
