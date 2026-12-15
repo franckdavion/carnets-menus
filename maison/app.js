@@ -884,6 +884,7 @@ async function mzFlushShopPending() {
 function mzFilterDeniedShopRows(rows) {
   const list = Array.isArray(rows) ? rows.slice() : [];
   if (typeof cmShopTombstoned !== "function" || typeof cmShopKey !== "function") return list;
+  if (typeof cmShopNoteServerRows === "function") cmShopNoteServerRows(list);
   return list.filter(r => {
     if (!r) return false;
     const k = cmShopKey(r);
@@ -1830,6 +1831,7 @@ function listen(hid) {
           S._shopServer = base.filter(x => x.id !== delId);
         } else {
           const row = p.new; if (row.household_id !== hid) return;
+          if (typeof cmShopNoteServerRows === "function") cmShopNoteServerRows(row);
           if (typeof cmShopTombstoned === "function" && typeof cmShopKey === "function") {
             const sk = cmShopKey(row);
             if (sk && cmShopTombstoned(sk)) return;

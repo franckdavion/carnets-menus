@@ -23,6 +23,8 @@
   function manualExtraSuppressed(k) {
     if (!k) return false;
     const xKey = "x:" + k;
+    /* Le registre compare les dates (article rajouté après son retrait) : il décide seul quand il est là. */
+    if (typeof cmShopTombstoned === "function") return cmShopTombstoned(xKey) || (typeof cmShopRemoved === "function" && cmShopRemoved(xKey));
     try {
       const gone = menu.extrasGone;
       if (gone && Number(gone[k]) > 0) return true;
@@ -107,6 +109,7 @@
         sb.from("shopping_items").select("*").eq("household_id", hid)
       ]);
       if (ml.error || sh.error) throw ml.error || sh.error;
+      if (typeof cmShopNoteServerRows === "function") cmShopNoteServerRows(sh.data || []);
 
       if (!P.me || P.meFor !== uid) {
         let me = null;

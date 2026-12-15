@@ -355,11 +355,43 @@
     }
     return { changed, pending: cmHasShopPending() };
   }
+  /* Article rajouté APRÈS avoir été retiré (papier alu chaque semaine) : la marque « retiré » est plus ancienne
+     que la ligne du serveur, elle ne vaut plus. Sinon un téléphone qui garde la marque efface le nouvel ajout. */
+  const shopAliveSince = {};
+  function shopTombAt(key) {
+    const k = String(key || "");
+    let at = 0;
+    try {
+      const hit = loadShopDeniedMap()[k];
+      if (hit) at = Math.max(at, typeof hit === "object" ? Number(hit.at) || 0 : Number(hit) || 0);
+    } catch (e) {}
+    try {
+      const m = liveMenu();
+      if (m && m.shopGone) at = Math.max(at, Number(m.shopGone[k]) || 0);
+      if (m && m.extrasGone && k.indexOf("x:") === 0) at = Math.max(at, Number(m.extrasGone[k.slice(2)]) || 0);
+    } catch (e) {}
+    return at;
+  }
+  function cmShopNoteServerRows(rows) {
+    (Array.isArray(rows) ? rows : [rows]).forEach(r => {
+      if (!r || !r.created_at) return;
+      const k = cmShopKey(r), t = Date.parse(r.created_at);
+      if (!k || String(k).startsWith("carnet:") || !(t > 0)) return;
+      if (!(shopAliveSince[k] >= t)) shopAliveSince[k] = t;
+    });
+  }
+  function shopReAddedAfterRemoval(key) {
+    const t = shopAliveSince[String(key || "")];
+    if (!(t > 0) || cmShopRemoved(key)) return false;
+    const at = shopTombAt(key);
+    return at > 0 && t > at + 10000;
+  }
   function cmShopTombstoned(key) {
     if (!key) return false;
     /* Ingrédient d'un repas : seul un retrait pas encore envoyé le bloque. Ensuite c'est le menu qui décide
        (acheté, repas retiré) ; une interdiction gardée sans fin empêchait les repas suivants de le redemander. */
     if (String(key).startsWith("carnet:")) return cmShopRemoved(key);
+    if (shopReAddedAfterRemoval(key)) return false;
     if (cmShopDeniedHas(key)) return true;
     if (shopGoneHasKey(key)) return true;
     if (typeof cmShopRemoved === "function" && cmShopRemoved(key)) return true;
@@ -1563,7 +1595,7 @@
   }
 
   const api = {
-    cmNoteSlot, cmNoteField, cmNoteShop, cmNoteShopDiff, cmHonorExtrasGone, cmHonorShopGone, cmShopTombstoned, cmShopDeniedRecord, cmShopDeniedClear, cmShopAllowRestore, cmShopKey, cmShopOpen, cmShopRemoved, cmRevokeShopFinishRemovals, cmHasPending, cmHasMenuPending, cmHasShopPending, cmHasShopUnsent, cmShopIntentSurvivesLocalReset, cmPendingIntents,
+    cmNoteSlot, cmNoteField, cmNoteShop, cmNoteShopDiff, cmHonorExtrasGone, cmHonorShopGone, cmShopTombstoned, cmShopNoteServerRows, cmShopDeniedRecord, cmShopDeniedClear, cmShopAllowRestore, cmShopKey, cmShopOpen, cmShopRemoved, cmRevokeShopFinishRemovals, cmHasPending, cmHasMenuPending, cmHasShopPending, cmHasShopUnsent, cmShopIntentSurvivesLocalReset, cmPendingIntents,
     cmHasOpenIntent, cmPendingFieldWanted, cmPendingFieldIntent, cmIntentOpen, cmOpenConflicts, cmNoteServer,
     cmReconcileMenu, cmAdoptRemote, cmAdoptShopRev, cmAdoptShopSnapshot, cmShopServerList, cmForgetShopLocal, cmShopTransmitReady, cmRecoverDirtyCache, cmNoteMenuDiff, cmCommitMenu, cmCommitSlot, cmCommitShop, cmReconcilePendingShopWithServer, cmOverlayShopRows,
     cmChoose, cmPaintConflicts, cmArmWeeks
