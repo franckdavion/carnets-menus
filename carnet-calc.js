@@ -376,6 +376,7 @@
     const touchMs = opts.touchMs != null ? opts.touchMs : MENU_MAP_TOUCH_MS;
     const ledgerW = opts.ledgerWanted != null && typeof opts.ledgerWanted === "object" ? opts.ledgerWanted : null;
     const ledgerB = opts.ledgerBefore != null && typeof opts.ledgerBefore === "object" ? opts.ledgerBefore : null;
+    const baseC = opts.base != null && typeof opts.base === "object" ? opts.base : null;
     let L = Object.assign({}, localC || {});
     const R = Object.assign({}, remoteC || {});
     if (ledgerW != null) L = Object.assign({}, ledgerW);
@@ -408,6 +409,10 @@
       if (lActive && rActive) {
         if (field === "have") out[k] = String(L[k]) >= String(R[k]) ? L[k] : R[k];
         else out[k] = true;
+      } else if (lActive && baseC && mapValActive(baseC[k], field) && !(editing && opts.preferLocalWhileEditing)) {
+        /* Effacée sur le serveur depuis la dernière copie commune, et pas touchée ici : elle reste effacée.
+           Sinon un téléphone resté ouvert remettait les coches des anciennes courses. */
+        continue;
       } else if (lActive) out[k] = L[k];
       else if (rActive) out[k] = R[k];
     }

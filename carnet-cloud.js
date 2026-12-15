@@ -350,7 +350,7 @@ function applyRemoteState(remote){
   const lm=local.menu||{};
   const shopEditing=typeof cmShopEditingNow==="function"?cmShopEditingNow():false;
   const menuTouches=typeof menuMapTouchSnap==="function"?menuMapTouchSnap():{};
-  const mergeMenuMapOpts=(field)=>{const o={field,touches:menuTouches};const intent=typeof cmPendingFieldIntent==="function"?cmPendingFieldIntent(field):null;if(intent){o.ledgerWanted=intent.wanted;o.ledgerBefore=intent.before;}else if(shopEditing)o.preferLocalWhileEditing=true;return o;};
+  const mergeMenuMapOpts=(field)=>{const o={field,touches:menuTouches};const intent=typeof cmPendingFieldIntent==="function"?cmPendingFieldIntent(field):null;if(intent){o.ledgerWanted=intent.wanted;o.ledgerBefore=intent.before;}else if(shopEditing)o.preferLocalWhileEditing=true;if(base&&base.menu&&base.menu[field]&&typeof base.menu[field]==="object")o.base=base.menu[field];return o;};
   if(typeof mergeWeeksPreferFuller==="function"){
     const rw=(R0.menu||{}).weeks||{}, lw=lm.weeks||{};
     if(remoteWinsWeeks&&householdCarnet()&&!menuPending) m.menu.weeks=cmMergeWeeksPendingSlots(rw,lw);
