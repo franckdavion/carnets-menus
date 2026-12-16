@@ -559,7 +559,8 @@ function shopping(all,opts){
     for(const i of recipeIngForShop(rid)){
       if(!i.n)continue;
       // Same scale as the meal sheet: people × portionMultiplier (Normales / Généreuses).
-      const[q,u]=mealIngredientBase(r,i,n,slot);
+      let[q,u]=mealIngredientBase(r,i,n,slot);
+      if((u==="pièce"||u==="")&&q>=1)q=Math.round(q+0.25); // une pièce s'achète entière, repas par repas : le total égale la somme des pastilles
       const baseKey=norm(i.n)+"|"+u;
       const key=freshKey?baseKey+"|nouvelle-preparation:"+freshKey:baseKey;
       if(skip&&(skip.includes(baseKey)||i.from&&skip.includes(i.from)))continue; // left out of this meal's shopping (chosen in Maisonnée › Repas)
