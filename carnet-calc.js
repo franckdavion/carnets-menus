@@ -139,6 +139,7 @@
     if (!s || typeof s !== "object" || s.__removed) return "";
     const r = s.id && recs && recs[s.id];
     if (r && r.name) return String(r.name);
+    if (!s.id && s.note) return String(s.note);
     const lab = String(s.label || "").trim();
     if (lab && lab !== s.id) return lab;
     if (s.note) return String(s.note);

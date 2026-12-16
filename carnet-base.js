@@ -35,6 +35,7 @@ function slotDishName(sl){
   if(typeof slotDisplayName==="function")return slotDisplayName(sl,recipes);
   if(!sl||sl.__removed)return"";
   if(sl.id&&recipes[sl.id]&&recipes[sl.id].name)return recipes[sl.id].name;
+  if(!sl.id&&sl.note)return String(sl.note);
   const lab=String(sl.label||"").trim();
   if(lab&&lab!==sl.id)return lab;
   if(sl.note)return String(sl.note);
