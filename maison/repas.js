@@ -3406,7 +3406,7 @@ document.addEventListener("click", async e => {
     case "rNotePut": {
       const inp = $("#rNoteQ"), t = String(b.dataset.t != null ? b.dataset.t : (inp && inp.value.trim()) || "").slice(0, 80);
       if (!t) { toast("Écrivez ce que vous avez mangé, ou touchez un choix."); break; }
-      const noteJs = `(()=>{const k=${JSON.stringify(v)},s=W()[k]||{},was=!!s.lock;W()[k]=Object.assign({},s,{note:${JSON.stringify(t)},keep:true,mealState:s.mealState&&s.mealState!=="Proposé"?s.mealState:"Gardé",n:s.n||menu.people,edAt:Date.now()});["id","lock","noIng","left","__removed","rmAt"].forEach(f=>delete W()[k][f]);return was;})()`;
+      const noteJs = `(()=>{const k=${JSON.stringify(v)},s=W()[k]||{},was=!!s.lock;W()[k]=Object.assign({},s,{note:${JSON.stringify(t)},keep:true,mealState:s.mealState&&s.mealState!=="Proposé"?s.mealState:"Gardé",n:s.n||menu.people,edAt:Date.now()});["id","lock","noIng","left","label","entree","dessert","__removed","rmAt"].forEach(f=>delete W()[k][f]);return was;})()`;
       let was = false;
       if (CK.ready) was = cev(noteJs);
       if (S.carnetPlan) {
@@ -3414,7 +3414,7 @@ document.addEventListener("click", async e => {
         S.carnetPlan.weeks[rWeek] = S.carnetPlan.weeks[rWeek] || {};
         const s = Object.assign({}, S.carnetPlan.weeks[rWeek][v] || {}, { note: t, keep: true, n: 4, edAt: Date.now() });
         if (!s.mealState || s.mealState === "Proposé") s.mealState = "Gardé";
-        ["id", "lock", "noIng", "left", "__removed", "rmAt"].forEach(f => delete s[f]);
+        ["id", "lock", "noIng", "left", "label", "entree", "dessert", "__removed", "rmAt"].forEach(f => delete s[f]);
         S.carnetPlan.weeks[rWeek][v] = s;
       }
       if (!CK.ready) rNeedCarnet(() => { try { cev(noteJs); carnetSave(); } catch (_) {} }, { toast: false });
@@ -3428,14 +3428,14 @@ document.addEventListener("click", async e => {
     case "rLeftPut": {
       const f = b.closest("#sheet"), inp = f && f.querySelector("#rLeftQ");
       const t = String(b.dataset.t != null ? b.dataset.t : (inp && inp.value.trim()) || "du frigo").slice(0, 80);
-      const leftJs = `(()=>{const k=${JSON.stringify(v)},s=W()[k]||{},was=!!s.lock;W()[k]=Object.assign({},s,{left:${JSON.stringify(t)},keep:true,n:s.n||menu.people,edAt:Date.now()});delete W()[k].id;delete W()[k].lock;delete W()[k].noIng;delete W()[k].note;delete W()[k].__removed;delete W()[k].rmAt;return was;})()`;
+      const leftJs = `(()=>{const k=${JSON.stringify(v)},s=W()[k]||{},was=!!s.lock;W()[k]=Object.assign({},s,{left:${JSON.stringify(t)},keep:true,n:s.n||menu.people,edAt:Date.now()});delete W()[k].id;delete W()[k].lock;delete W()[k].noIng;delete W()[k].note;delete W()[k].label;delete W()[k].entree;delete W()[k].dessert;delete W()[k].__removed;delete W()[k].rmAt;return was;})()`;
       let was = false;
       if (CK.ready) was = cev(leftJs);
       if (S.carnetPlan) {
         S.carnetPlan.weeks = S.carnetPlan.weeks || {};
         S.carnetPlan.weeks[rWeek] = S.carnetPlan.weeks[rWeek] || {};
         const s = Object.assign({}, S.carnetPlan.weeks[rWeek][v] || {}, { left: t, keep: true, n: 4, edAt: Date.now() });
-        delete s.id; delete s.lock; delete s.noIng; delete s.note; delete s.__removed; delete s.rmAt;
+        delete s.id; delete s.lock; delete s.noIng; delete s.note; delete s.label; delete s.entree; delete s.dessert; delete s.__removed; delete s.rmAt;
         S.carnetPlan.weeks[rWeek][v] = s;
       }
       if (!CK.ready) rNeedCarnet(() => { try { cev(leftJs); carnetSave(); } catch (_) {} }, { toast: false });
