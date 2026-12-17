@@ -2129,6 +2129,66 @@ function rAdoptMovedSlots(fromW, fromK, toW, toK) {
   write(fromW, fromK, read(fromW, fromK));
   write(toW, toK, read(toW, toK));
 }
+/** Persistance légère d’un déplacement : 2 créneaux (+ shopDays) via RPC dédiée, sans scanner tout le menu. */
+async function rPersistRelocation(opts) {
+  rSyncPlanFromCarnet();
+  if (typeof repasDemoMode === "function" && repasDemoMode()) return true;
+  if (!mzIsCloud()) return false;
+  if (typeof mzCloudFirst !== "undefined" && mzCloudFirst && !mzCloudFirst.canWriteMetier()) {
+    window.mzFlushLastErr = { code: "offline", message: mzCloudFirst.MSG, offline: true };
+    return false;
+  }
+  if (typeof loadSb === "function") await loadSb();
+  const owner = S.hh && S.hh.carnet_user;
+  const weeks = S.carnetPlan && S.carnetPlan.weeks;
+  if (!sb || !owner || !weeks || !opts) return false;
+  const fromBody = ((weeks[opts.fromW] || {})[opts.fromK]) || { __removed: true, rmAt: Date.now() };
+  const toBody = ((weeks[opts.toW] || {})[opts.toK]) || { __removed: true, rmAt: Date.now() };
+  let shopDays = null;
+  try {
+    shopDays = cj("Array.isArray(menu.shopDays)?menu.shopDays.slice():null");
+  } catch (_) {}
+  const payload = {
+    p_slots: [
+      { week: opts.fromW, key: opts.fromK, body: fromBody },
+      { week: opts.toW, key: opts.toK, body: toBody }
+    ],
+    p_shop_days: Array.isArray(shopDays) ? shopDays : null
+  };
+  try {
+    const { data, error } = await sb.rpc("commit_menu_slots", payload);
+    if (error) {
+      window.mzFlushLastErr = { code: error.code || "rpc", message: error.message || "Menu non enregistré" };
+      return false;
+    }
+    if (!data || data.ok !== true) {
+      window.mzFlushLastErr = {
+        code: (data && (data.error || data.code)) || "rpc",
+        message: (data && (data.message || data.error)) || "Menu non enregistré"
+      };
+      return false;
+    }
+    if (typeof cmAdoptRemote === "function" && data.menu) {
+      try { cmAdoptRemote(data.menu, data.menu_rev, data.updated_at); } catch (_) {}
+    }
+    window.mzFlushLastErr = null;
+    window.mzPlanSeen = data.updated_at || new Date().toISOString();
+    if (CK.ready) {
+      try { cev("typeof cloudNow==='function'&&cloudNow()"); } catch (_) {}
+      try {
+        const proj = cev("typeof mealsPushFromCarnet==='function'?mealsPushFromCarnet():null");
+        if (proj && typeof proj.then === "function") await proj;
+      } catch (e) { console.warn("projection repas", e); }
+    }
+    if (typeof saveLocal === "function") try { saveLocal(); } catch (_) {}
+    softRender();
+    rScheduleGoogleMeals();
+    return true;
+  } catch (e) {
+    window.mzFlushLastErr = { code: (e && e.code) || "error", message: (e && e.message) || "Menu non enregistré" };
+    return false;
+  }
+}
 async function rApplyRelocation(opts) {
   if (typeof mzCloudFirst !== "undefined" && mzCloudFirst && !mzCloudFirst.canWriteMetier()) {
     return mzCloudFirst.refuse();
@@ -2141,7 +2201,7 @@ async function rApplyRelocation(opts) {
     return res;
   }
   rAdoptMovedSlots(opts.fromW, opts.fromK, opts.toW, opts.toK);
-  const ok = await carnetPersistSlot("");
+  const ok = await rPersistRelocation(opts);
   if (!ok) {
     if (res.snap) {
       try { cev(`restoreMealSnap(${JSON.stringify(res.snap)})`); } catch (_) {}
@@ -2149,6 +2209,7 @@ async function rApplyRelocation(opts) {
     }
     if (typeof saveLocal === "function") try { saveLocal(); } catch (_) {}
     softRender();
+    if (typeof toast === "function") toast(mzFlushErrorToast(window.mzFlushLastErr));
     return { ok: false, code: "persist" };
   }
   return res;
