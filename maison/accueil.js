@@ -496,9 +496,12 @@ function apercuMaison(){
   else if(typeof isLinked==='function'&&isLinked())reste=null;
   if(reste==null){
     const ckErr=typeof CK!=='undefined'&&CK.err?String(CK.err).trim():'';
+    const approx=(typeof mzFastBootOn==='function'&&mzFastBootOn()&&Array.isArray(S.shop))?S.shop.filter(x=>x&&!x.done).length:null;
     vide.courses=ckErr
       ?{k:'Liste de courses',t:'Carnet indisponible',m:ckErr.length>72?ckErr.slice(0,72)+'…':ckErr}
-      :{k:'Liste de courses',t:'Chargement depuis le Carnet…',m:'Liste du Carnet'};
+      :(approx!=null
+        ?{k:'Liste de courses',t:approx?('≈ '+approx+(approx>1?' articles':' article')):'Sync…',m:'Mise à jour Carnet…'}
+        :{k:'Liste de courses',t:'Chargement depuis le Carnet…',m:'Liste du Carnet'});
   }else{
     vide.courses={k:'Liste de courses',t:reste?reste+(reste>1?' articles':' article'):'Liste vide',m:reste?'À acheter':'Rien à ajouter'};
   }

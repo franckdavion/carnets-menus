@@ -404,7 +404,11 @@ function carnetBoot(force) {
     const shopGen = CK.shopGen;
     const f = document.createElement("iframe");
     const demoRepas = (() => { try { return sessionStorage.getItem("cm_demo_repas") === "1" || new URLSearchParams(location.search).get("demo") === "repas"; } catch (_) { return false; } })();
-    f.src = CARNET_URL + "?arriere-plan=maisonnee&cm=250" + (demoRepas ? "&demo=repas" : "") + "&t=" + Date.now();
+    /* Fast boot : bust par build (cacheable) plutôt que Date.now() à chaque ouverture. Retour : mz_fast_boot=0. */
+    const bust = (typeof mzFastBootOn === "function" && mzFastBootOn() && window.MZ_BUILD)
+      ? ("cmBuild=" + encodeURIComponent(String(window.MZ_BUILD)))
+      : ("t=" + Date.now());
+    f.src = CARNET_URL + "?arriere-plan=maisonnee&cm=250" + (demoRepas ? "&demo=repas" : "") + "&" + bust;
     f.title = "Carnet de menus (arrière-plan)";
     f.setAttribute("aria-hidden", "true");
     f.loading = "eager";

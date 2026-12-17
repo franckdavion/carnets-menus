@@ -6,6 +6,23 @@ const SB_URL = "https://cluqleqbbidozpioekog.supabase.co";
 const SB_KEY = "sb_publishable_aqFMnHwdC6XpnuR3kQJqZQ_AJfMwJyS";
 const CARNET_URL = "../";
 
+/* Boot plus réactif (iframe plus tôt + aperçu courses) — ne change pas la sync courses/repas.
+   Retour arrière : localStorage mz_fast_boot = "0" puis recharger, ou ?fastBoot=0, ou MZ_FAST_BOOT=false. */
+function mzFastBootOn() {
+  try {
+    const q = new URLSearchParams(location.search).get("fastBoot");
+    if (q === "0" || q === "off" || q === "false") return false;
+    if (q === "1" || q === "on" || q === "true") return true;
+  } catch (_) {}
+  try {
+    const ls = localStorage.getItem("mz_fast_boot");
+    if (ls === "0" || ls === "off" || ls === "false") return false;
+    if (ls === "1" || ls === "on" || ls === "true") return true;
+  } catch (_) {}
+  return window.MZ_FAST_BOOT !== false;
+}
+window.mzFastBootOn = mzFastBootOn;
+
 /* ---------- small helpers ---------- */
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -2255,11 +2272,19 @@ async function mzEnterCloudBody() {
   const hid = ids.includes(LS.get("mz_hh", "")) ? LS.get("mz_hh") : ids[0];
   LS.set("mz_hh", hid); mode = "cloud"; LS.set("mz_mode", "cloud");
   mzWakeDomotique();
+  /* Fast boot : démarrer l'iframe Carnet en parallèle de loadCloud (même sync, moins d'attente en série). */
+  const bootEarly = typeof mzFastBootOn === "function" && mzFastBootOn();
+  if (bootEarly) {
+    screen = "app";
+    if (typeof mzCarnetBootSoon === "function") mzCarnetBootSoon();
+  }
   try { await loadCloud(hid); } catch (e) { console.warn(e); toast("Synchro en attente (réseau ?)"); }
   listen(hid); screen = "app"; render(); geoTick(); mzStartShopPoll(); mzStartMsgPoll(); mzLoadNoticePrefs();
   mzWakeDomotique();
   // le Carnet caché démarre juste après le premier affichage : l'écran d'accueil n'attend plus ses ~25 scripts
-  if (typeof mzCarnetBootSoon === "function") mzCarnetBootSoon();
+  if (typeof mzCarnetBootSoon === "function") {
+    if (!bootEarly || (typeof CK !== "undefined" && !(CK.frame || CK.ready))) mzCarnetBootSoon();
+  }
   if (typeof mzCarnetRetryShopAfterAuthBridge === "function" && typeof CK !== "undefined" && CK.ready && !CK.shopSynced && CK.shopSyncErr) {
     mzCarnetRetryShopAfterAuthBridge().catch(() => {});
   }
