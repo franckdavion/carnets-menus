@@ -2781,28 +2781,34 @@ html.mz-inline-keyboard .composer{top:calc(var(--mz-visible-bottom, 600px) - 8px
 .mz-shop-progress-track{height:9px;overflow:hidden;border-radius:99px;background:rgba(131,184,255,.24);margin-bottom:14px;}
 .mz-shop-progress-track span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#4eb7ff,#91e9ff);}
 
-/* Pin fixed (pas sticky) : sous iOS, sticky sous le header .top tremble encore
-   même sans backdrop-filter (surtout avec overflow-x:clip / translateZ). */
+/* En flux par défaut (visible sous « Préparer mes courses ») ;
+   passe en fixed seulement au scroll (évite le tremble sticky iOS). */
 .mz-shop-pin{margin:0 0 10px;}
-.mz-shop-pin-enter{height:76px;}
-.mz-shop-pin-store{height:112px;}
 .mz-shop-sticky-enter,.mz-shop-store-header{
-  position:fixed;
-  top:var(--mz-header-h, calc(env(safe-area-inset-top, 0px) + 52px));
-  left:50%;
-  width:min(640px,100vw);
-  transform:translateX(-50%);
+  position:relative;
   z-index:4;
   background:#071024;
-  margin:0;
+  margin:0 -16px;
   padding:8px 16px 10px;
   box-sizing:border-box;
 }
 .mz-shop-store-header{padding:10px 16px 9px;}
-body.maison-sheet-open .mz-shop-sticky-enter,
-body.maison-sheet-open .mz-shop-store-header{visibility:hidden;pointer-events:none;}
+.mz-shop-pin.is-pinned .mz-shop-sticky-enter,
+.mz-shop-pin.is-pinned .mz-shop-store-header{
+  position:fixed;
+  top:var(--mz-header-h, calc(env(safe-area-inset-top, 0px) + 52px));
+  left:50%;
+  width:min(640px,100vw);
+  margin:0;
+  transform:translateX(-50%);
+  z-index:6;
+}
+body.maison-sheet-open .mz-shop-pin.is-pinned .mz-shop-sticky-enter,
+body.maison-sheet-open .mz-shop-pin.is-pinned .mz-shop-store-header{visibility:hidden;pointer-events:none;}
 @media (orientation: landscape) and (min-width: 900px) and (min-height: 480px){
-  .mz-shop-sticky-enter,.mz-shop-store-header{width:min(1180px,100vw);padding-left:28px;padding-right:28px;}
+  .mz-shop-sticky-enter,.mz-shop-store-header{margin:0 -28px;padding-left:28px;padding-right:28px;}
+  .mz-shop-pin.is-pinned .mz-shop-sticky-enter,
+  .mz-shop-pin.is-pinned .mz-shop-store-header{width:min(1180px,100vw);padding-left:28px;padding-right:28px;}
 }
 .mz-shop-sticky-enter .mz-shop-enter{width:100%;}
 

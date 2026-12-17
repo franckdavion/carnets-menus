@@ -4936,10 +4936,8 @@ document.addEventListener('DOMContentLoaded', function () {
   }
 
   let lastMzHeaderH = '';
-  const oldAfterRender = afterRender;
-  afterRender = function () {
-    if (typeof oldAfterRender === 'function') oldAfterRender();
-    if (isShop()) filterStore();
+  let shopPinObs = null;
+  function mzShopPinSync() {
     const header = document.querySelector('header.top');
     if (header) {
       const h = String(Math.round(header.getBoundingClientRect().height));
@@ -4949,11 +4947,40 @@ document.addEventListener('DOMContentLoaded', function () {
       }
     }
     const pin = document.querySelector('.mz-shop-pin-enter, .mz-shop-pin-store');
-    const pinned = pin && pin.querySelector('.mz-shop-sticky-enter, .mz-shop-store-header');
-    if (pin && pinned) {
-      const ph = Math.ceil(pinned.getBoundingClientRect().height);
-      if (ph > 0) pin.style.height = ph + 'px';
+    if (shopPinObs) { try { shopPinObs.disconnect(); } catch (_) {} shopPinObs = null; }
+    if (!pin || view !== 'courses') return;
+    const bar = pin.querySelector('.mz-shop-sticky-enter, .mz-shop-store-header');
+    if (!bar) return;
+    const apply = on => {
+      const was = pin.classList.contains('is-pinned');
+      if (on === was) return;
+      if (on) {
+        pin.style.height = Math.ceil(bar.getBoundingClientRect().height) + 'px';
+        pin.classList.add('is-pinned');
+      } else {
+        pin.classList.remove('is-pinned');
+        pin.style.height = '';
+      }
+    };
+    /* Seuil = bas du header : dès que le pin quitte cette ligne, on fixe la barre. */
+    const topMargin = Math.max(0, Math.round((header && header.getBoundingClientRect().height) || 52));
+    if (typeof IntersectionObserver === 'function') {
+      shopPinObs = new IntersectionObserver(entries => {
+        const e = entries[0];
+        if (!e) return;
+        apply(!e.isIntersecting && e.boundingClientRect.top < topMargin + 1);
+      }, { root: null, threshold: 0, rootMargin: `-${topMargin}px 0px 0px 0px` });
+      shopPinObs.observe(pin);
     }
+    /* État initial sans attendre un scroll. */
+    const r = pin.getBoundingClientRect();
+    apply(r.top < topMargin);
+  }
+  const oldAfterRender = afterRender;
+  afterRender = function () {
+    if (typeof oldAfterRender === 'function') oldAfterRender();
+    if (isShop()) filterStore();
+    mzShopPinSync();
     const legacyUp = document.getElementById('cxUp');
     if (legacyUp && view === 'courses') legacyUp.hidden = true;
   };
