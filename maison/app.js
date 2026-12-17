@@ -1940,8 +1940,8 @@ function softRender() {
   if (screen === "app" && view === "messages" && $("#msgList") && !$("#sheet").open) { renderMsgs(); return; }
   if (screen === "app" && view === "carte" && map && !$("#sheet").open) { drawMarkers(); refreshLocList(); return; }
   if ($("#sheet").open || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) { pending = true; return; }
-  /* Pendant un scroll tactile : ne pas reconstruire #app (ça casse la fluidité iPhone). */
-  if (mzScrollPaintPaused && screen === "app" && (view === "repas" || view === "courses" || view === "home")) {
+  /* Pendant un scroll tactile : ne pas reconstruire #app (toutes les vues). */
+  if (mzScrollPaintPaused && screen === "app") {
     mzScrollPaintPending = true;
     return;
   }
@@ -1962,7 +1962,7 @@ function softRender() {
   softRenderDebounce = setTimeout(() => {
     softRenderDebounce = null;
     if (typeof mzAppuiEnCours === "function" && mzAppuiEnCours()) { softRender(); return; } // pas sous un doigt qui appuie
-    if (mzScrollPaintPaused && (view === "repas" || view === "courses" || view === "home")) {
+    if (mzScrollPaintPaused && screen === "app") {
       mzScrollPaintPending = true;
       return;
     }
