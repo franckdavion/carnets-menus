@@ -2072,7 +2072,10 @@ document.addEventListener("click", async e => {
         cxPrepareFinishInCarnet(cxFinishCartSnapshot());
         let finishRes = { ok: true };
         try {
-          finishRes = await cev(`(async()=>typeof finishTrip==="function"?await finishTrip():{ok:false,message:"finishTrip absent"})()`);
+          const run = typeof cevAsync === "function" ? cevAsync : null;
+          finishRes = run
+            ? await run(`(async()=>typeof finishTrip==="function"?await finishTrip():{ok:false,message:"finishTrip absent"})()`)
+            : await cev(`(async()=>typeof finishTrip==="function"?await finishTrip():{ok:false,message:"finishTrip absent"})()`);
         } catch (e) {
           finishRes = { ok: false, message: (e && e.message) || "finalisation" };
         }
@@ -2087,9 +2090,26 @@ document.addEventListener("click", async e => {
           break;
         }
         cxUndo = true;
-        const doneMeals = Array.from(finishRes.meals || [], String);
+        let doneMeals = Array.from(finishRes.meals || [], String).filter(Boolean);
+        /* Si l'iframe n'a pas renvoyé les ids, les lire depuis les slots tout juste marqués. */
+        if (!doneMeals.length) {
+          try {
+            const run = typeof cevAsync === "function" ? cevAsync : (expr => Promise.resolve(cev(expr)));
+            const fallback = await run(`(()=>{const out=[],now=Date.now();
+              for(const[wk,slots]of Object.entries(menu.weeks||{}))for(const[k,s]of Object.entries(slots||{})){
+                if(!s||s.__removed)continue;
+                if((s.mealState==="Courses faites"||s.shopBought)&&s.stAt&&now-Number(s.stAt)<180000)out.push(wk+"|"+k);
+              }return out;})()`);
+            if (Array.isArray(fallback)) doneMeals = fallback.map(String).filter(Boolean);
+          } catch (_) {}
+        }
         try { localStorage.setItem("mz_finish_meals", JSON.stringify(doneMeals)); } catch (_) {}
-        if (typeof mzFinishMealRows === "function") await mzFinishMealRows(doneMeals, "Courses faites");
+        if (typeof mzFinishMealRows === "function") {
+          const mealWrite = await mzFinishMealRows(doneMeals, "Courses faites");
+          if (mealWrite && mealWrite.ok === false && mealWrite.failed) {
+            console.warn("mzFinishMealRows partial", mealWrite);
+          }
+        }
         if (typeof loadCloud === "function") setTimeout(() => { try { loadCloud({ quiet: true }); } catch (_) {} }, 1200);
         msg = begin.skipped ? (finishRes.message || "Courses terminées (mode démo).") : (finishRes.message || "Courses terminées.");
       } finally { cxFinishInFlight = false; }

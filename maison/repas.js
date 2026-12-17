@@ -1170,45 +1170,65 @@ async function mzFlushSharedMenuNow() {
 }
 async function mzWriteMealRowStatus(k, state, week) {
   try {
-    if (typeof repasDemoMode === "function" && repasDemoMode()) return;
-    if (!mzIsCloud()) return;
+    if (typeof repasDemoMode === "function" && repasDemoMode()) return { ok: true, skipped: "demo" };
+    if (!mzIsCloud()) return { ok: true, skipped: "local" };
     if (typeof loadSb === "function") await loadSb();
     const hid = S.hh && S.hh.id;
     const [dn, m] = String(k || "").split("|");
-    const day = addDays(week || rWeek, RDAYS.indexOf(dn));
-    if (!sb || !hid || !day || (m !== "midi" && m !== "soir")) return;
-    const { error } = await sb.from("meals").update({
-      meal_state: state,
-      state_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    }).eq("household_id", hid).eq("day", day).eq("slot", m);
-    if (error) throw error;
-    if (Array.isArray(S.meals)) {
-      const row = S.meals.find(x => x && x.day === day && x.slot === m);
-      if (row) { row.meal_state = state; row.state_at = new Date().toISOString(); }
+    const di = RDAYS.indexOf(dn);
+    const day = di < 0 ? null : addDays(week || rWeek, di);
+    if (!sb || !hid || !day || (m !== "midi" && m !== "soir")) {
+      console.warn("mzWriteMealRowStatus skip", { k, state, week, day, m, di });
+      return { ok: false, reason: "bad_key", k, week };
     }
-  } catch (e) { console.warn("mzWriteMealRowStatus", e); }
+    const nowIso = new Date().toISOString();
+    const { data, error } = await sb.from("meals").update({
+      meal_state: state,
+      state_at: nowIso,
+      updated_at: nowIso
+    }).eq("household_id", hid).eq("day", day).eq("slot", m).select("day,slot,meal_state");
+    if (error) throw error;
+    if (!data || !data.length) {
+      console.warn("mzWriteMealRowStatus: 0 rows", { day, slot: m, state, hid });
+      return { ok: false, reason: "zero_rows", day, slot: m, state };
+    }
+    if (Array.isArray(S.meals)) {
+      const row = S.meals.find(x => x && String(x.day).slice(0, 10) === String(day).slice(0, 10) && x.slot === m);
+      if (row) { row.meal_state = state; row.state_at = nowIso; }
+    }
+    return { ok: true, day, slot: m, state };
+  } catch (e) {
+    console.warn("mzWriteMealRowStatus", e);
+    return { ok: false, reason: "error", message: String(e && e.message || e), k, week };
+  }
 }
 /* Fin des courses : la table des repas doit suivre, sinon l'ancien « En courses »
    revient au démarrage et toute la liste est recalculée. ids = "semaine|Jour|moment". */
 async function mzFinishMealRows(ids, state) {
+  const failed = [];
+  const now = Date.now();
   for (const id of ids || []) {
     const cut = String(id).indexOf("|");
     if (cut < 0) continue;
     const week = String(id).slice(0, cut), k = String(id).slice(cut + 1);
-    await mzWriteMealRowStatus(k, state, week);
+    const write = await mzWriteMealRowStatus(k, state, week);
+    if (write && write.ok === false) failed.push({ id, write });
     const s = S.carnetPlan && S.carnetPlan.weeks && S.carnetPlan.weeks[week] && S.carnetPlan.weeks[week][k];
     if (s) {
-      s.mealState = state; s.lock = true; s.keep = true; s.stAt = s.edAt = Date.now();
+      s.mealState = state; s.lock = true; s.keep = true; s.stAt = s.edAt = now;
       if (state === "Courses faites") s.shopBought = true; else delete s.shopBought;
     }
-    if (window.mzStatusHold) delete window.mzStatusHold[id];
+    if (window.mzStatusHold) {
+      window.mzStatusHold[id] = { state, at: now };
+    }
     try {
-      const bag = (typeof LS !== "undefined" && LS.get(mzStatusHoldLsKey(), {})) || {};
-      if (bag[id]) { delete bag[id]; LS.set(mzStatusHoldLsKey(), bag); }
+      const bag = Object.assign({}, (typeof LS !== "undefined" && LS.get(mzStatusHoldLsKey(), {})) || {});
+      bag[id] = { state, at: now };
+      if (typeof LS !== "undefined") LS.set(mzStatusHoldLsKey(), bag);
     } catch (_) {}
   }
   if (typeof saveLocal === "function") saveLocal();
+  return { ok: !failed.length, failed: failed.length ? failed : null, count: (ids || []).length };
 }
 window.mzFinishMealRows = mzFinishMealRows;
 async function rPushStatusCloud(k, state) {
@@ -1791,9 +1811,18 @@ function weekSlotsFromMeals(wk) {
           });
         } else if (row.meal_state && o[k] && o[k].s) {
           const at = row.state_at ? Date.parse(row.state_at) : 0;
-          if (at && at >= (Number(o[k].s.stAt) || 0)) {
+          const curAt = Number(o[k].s.stAt) || 0;
+          const curRank = mealStateRank(o[k].s);
+          const rowRank = MEAL_STATES.indexOf(row.meal_state);
+          /* Un En courses périmé ne doit pas écraser Courses faites (bug liste réapparue). */
+          if (rowRank >= 0 && rowRank < curRank && at <= curAt) {
+            /* ignore stale downgrade */
+          } else if (at && at >= curAt) {
             const lock = row.meal_state === "En courses" || row.meal_state === "Courses faites";
-            o[k].s = Object.assign({}, o[k].s, { mealState: row.meal_state, stAt: at, lock: lock || !!o[k].s.lock });
+            const next = Object.assign({}, o[k].s, { mealState: row.meal_state, stAt: at, lock: lock || !!o[k].s.lock });
+            if (row.meal_state === "Courses faites") next.shopBought = true;
+            else if (row.meal_state === "En courses") delete next.shopBought;
+            o[k].s = next;
           }
         }
         continue;

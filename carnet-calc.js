@@ -241,7 +241,16 @@
   }
   function applyMealStatusPick(keep, a, b) {
     const at = statusTime(a), bt = statusTime(b);
-    const src = at !== bt ? (at > bt ? a : b) : (mealStateRank(b) >= mealStateRank(a) ? b : a);
+    const ar = mealStateRank(a), br = mealStateRank(b);
+    /* Ne pas laisser un En courses plus vieux (ou à peine plus récent) écraser Courses faites.
+       Un vrai retour « En courses » doit avoir un stAt strictement plus récent. */
+    let src;
+    if (ar !== br) {
+      if (ar > br) src = (bt > at) ? b : a;
+      else src = (at > bt) ? a : b;
+    } else {
+      src = at >= bt ? a : b;
+    }
     return copyMealStatus(keep, src);
   }
   function ymdShift(today, days) {

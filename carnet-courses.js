@@ -217,7 +217,8 @@ function shopFinishCompleteMeals(ids,remaining){
     return !cmMealLines(slot).some(line=>line.keys.some(k=>left.has(base(k))));
   });
 }
-/* menu.bought ne garde que ce qu'attendent les repas encore ouverts. */
+/* menu.bought : réduire au besoin des repas encore ouverts, mais ne plus effacer
+   le crédit d'un article couvert — sinon un sync « En courses » périmé régénère la liste. */
 function shopFinishTrimBought(keys){
   const saved=menu.bought||{};
   menu.bought={};
@@ -229,8 +230,9 @@ function shopFinishTrimBought(keys){
   const bought=Object.assign({},saved);
   for(const k of keys){
     if(!bought[k])continue;
-    const q=Math.min(bought[k].q,open.get(k)||0);
-    if(q>0.0001)bought[k]=Object.assign({},bought[k],{q});else delete bought[k];
+    const needQ=open.get(k)||0;
+    if(needQ>0.0001)bought[k]=Object.assign({},bought[k],{q:Math.min(bought[k].q,needQ)});
+    /* needQ≈0 : on conserve bought[k] tel quel (filet anti-réapparition). */
   }
   menu.bought=bought;
 }
