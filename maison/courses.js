@@ -1520,7 +1520,7 @@ function cxShopHoldResumeHtml() {
 const CX_DIAG_BTN = `<button type="button" class="btn ghost small" onclick="window.mzDiagShow&&window.mzDiagShow()">Diagnostic</button>`;
 function cxShopCloudStatusHtml() {
   if (typeof mzShopCloudInitPending === "function" && mzShopCloudInitPending()) {
-    return `<div class="card muted" role="status"><p>Initialisation du carnet partagé…</p>${CX_DIAG_BTN}</div>`;
+    return `<div class="card muted" role="status"><p>Initialisation du carnet partagé… <span class="small">La liste locale reste utilisable si elle est déjà sur cet iPhone.</span></p>${CX_DIAG_BTN}</div>`;
   }
   if (typeof CK !== "undefined" && CK.shopCloudPhase === "sync" && !CK.shopSyncErr) {
     return `<div class="card muted" role="status"><p>Synchronisation du carnet partagé…</p>${CX_DIAG_BTN}</div>`;

@@ -5196,14 +5196,22 @@ document.addEventListener("DOMContentLoaded", function () {
     const rec = state.record;
     const waiting = entries().length;
     const disconnected = !canNetwork();
+    const ck = typeof CK !== "undefined" ? CK : null;
+    const cloudBooting = !disconnected && !!rec && (
+      (typeof mzShopCloudPending === "function" && mzShopCloudPending())
+      || (ck && !ck.ready && !ck.err)
+    );
     const banner = '<div class="mz-shop-offline-banner" role="status">' +
       '<strong>' + (disconnected ? "Mode magasin hors ligne" :
+        cloudBooting ? "Carnet partagé en cours d’initialisation" :
         waiting ? "Achats en attente de synchronisation" :
         state.manualOffline ? "Copie locale du mode magasin" : "Liste sauvegardée sur cet iPhone") +
       '</strong>' +
-      '<small>' + (rec ? "Liste du " + new Date(rec.savedAt).toLocaleString("fr-FR", {
+      '<small>' + (cloudBooting
+        ? "Liste locale affichée en attendant la sync — vous pouvez déjà cocher."
+        : (rec ? "Liste du " + new Date(rec.savedAt).toLocaleString("fr-FR", {
         day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"}) : "Aucune liste enregistrée") +
-      (waiting ? " · " + waiting + " coche(s) en attente" : "") + '</small>' +
+      (waiting ? " · " + waiting + " coche(s) en attente" : "")) + '</small>' +
       (state.offlineError ? '<p class="mz-shop-offline-error">' + esc(state.offlineError) + '</p>' : '') +
       (rec?.lastWarning ? '<p class="mz-shop-offline-error">' + esc(rec.lastWarning) + '</p>' : '') + '</div>';
     if (!rec) return '<section class="mz-shop-screen mz-shop-store mz-shop-offline">' +
@@ -5271,20 +5279,28 @@ document.addEventListener("DOMContentLoaded", function () {
   };
   function preferLocalShop() {
     if (state.manualOffline) return true;
+    const ck = typeof CK !== "undefined" ? CK : null;
     if (!canNetwork()) {
       // Carnet prêt : garder l’écran Courses (saisie → cm_shop_pending), pas la copie « mode magasin ».
-      if (typeof CK !== "undefined" && CK.ready && CK.shopLive) return false;
+      if (ck && ck.ready && ck.shopLive) return false;
       return true;
     }
-    // En ligne : liste du Carnet. La copie iPhone n’est plus affichée comme « hors ligne »
-    // juste parce que l’iframe Carnet met plus de 2 s.
+    /* En ligne : si on a une copie iPhone, l’afficher pendant le boot / init / sync
+       du carnet partagé au lieu du bandeau « Initialisation… » bloquant. */
+    if (state.record) {
+      if (!ck || (!ck.ready && !ck.err)) return true;
+      if (typeof mzShopCloudPending === "function" && mzShopCloudPending()) return true;
+    }
     return false;
   }
   VIEWS.courses = function () {
     if (house() && house() !== state.household && !state.loading) loadForHouse();
     if (mode === "demo") return previousCourses();
-    // Magasin, Avion, session KO ou Carnet injoignable : copie locale, pas d'attente réseau.
-    if (preferLocalShop()) return offlineView();
+    // Magasin, Avion, session KO, boot carnet : copie locale, pas d'attente réseau.
+    if (preferLocalShop()) {
+      if (canNetwork() && typeof carnetBoot === "function") carnetBoot();
+      return offlineView();
+    }
     const html = previousCourses();
     if (mode === "cloud" && CK.ready && isLinked()) scheduleCapture();
     return html;

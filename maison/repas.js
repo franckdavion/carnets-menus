@@ -458,9 +458,21 @@ function carnetBoot(force) {
     });
     setTimeout(tick, MZ_CARNET_READY_FIRST_TICK_MS);
   };
+  /* Auth d’abord : cloudInit dans l’iframe trouve cm_sb_auth tout de suite
+     (sinon jusqu’à plusieurs secondes de boucle « Initialisation du carnet… »). */
   const seedP = carnetSeedAuth();
-  startFrame();
-  seedP.catch(() => {});
+  const kick = () => { try { startFrame(); } catch (_) {} };
+  let hasLsAuth = false;
+  try { hasLsAuth = !!localStorage.getItem("cm_sb_auth"); } catch (_) {}
+  if (hasLsAuth || mzCarnetAuthCache) {
+    kick();
+    seedP.catch(() => {});
+  } else {
+    Promise.race([
+      seedP.then(() => true).catch(() => false),
+      new Promise(r => setTimeout(() => r(false), 900))
+    ]).then(kick, kick);
+  }
 }
 window.addEventListener("message", e => {
   if (e.origin !== location.origin || !CK.frame || e.source !== CK.frame.contentWindow) return;
