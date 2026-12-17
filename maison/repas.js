@@ -1742,7 +1742,14 @@ function mzAlignSheetToEngine(k, x) {
     return Object.assign({}, x || {}, { s: live.s, name });
   } catch (_) { return x; }
 }
+let mzWeekSlotsCache = { wk: "", at: 0, sl: null };
+function mzWeekSlotsInvalidate() { mzWeekSlotsCache = { wk: "", at: 0, sl: null }; }
 function weekSlots(wk) {
+  const key = String(wk || "").slice(0, 10);
+  const now = Date.now();
+  if (mzWeekSlotsCache.wk === key && mzWeekSlotsCache.sl && now - mzWeekSlotsCache.at < 160) {
+    return mzWeekSlotsCache.sl;
+  }
   const plan = weekSlotsFromPlan(wk);
   const meals = weekSlotsFromMeals(wk);
   let live = null;
@@ -1788,7 +1795,9 @@ function weekSlots(wk) {
     }
     out[k] = base;
   }
-  return mzPolishSlots(out);
+  const polished = mzPolishSlots(out);
+  mzWeekSlotsCache = { wk: key, at: now, sl: polished };
+  return polished;
 }
 function weekSlotsFromMeals(wk) {
   const o = weekSlotsFromPlan(wk);
@@ -1857,9 +1866,13 @@ VIEWS.repas = function () {
     ? `<div class="empty"><strong>Disponible avec un vrai foyer.</strong>La semaine de repas utilise le Carnet de menus du foyer.</div>`
     : `<div class="empty"><strong>Connexion à votre foyer…</strong>La semaine de repas s'affiche dès que la connexion est rétablie.<div class="btns"><button type="button" class="btn" onclick="location.reload()">Réessayer</button></div></div>`;
   carnetBoot();
-  if (typeof refreshCarnetPlan === "function" && Date.now() - (CK.planAt || 0) > 4000) {
+  /* Rafraîchir le plan hors peinture : le faire ici relançait softRender pendant le scroll. */
+  if (typeof refreshCarnetPlan === "function" && Date.now() - (CK.planAt || 0) > 15000) {
     CK.planAt = Date.now();
-    refreshCarnetPlan().then(() => { if (view === "repas") softRender(); }).catch(() => {});
+    setTimeout(() => {
+      if (view !== "repas") return;
+      refreshCarnetPlan().then(() => { if (view === "repas") softRender(); }).catch(() => {});
+    }, 0);
   }
   if ((!rGMealStatus || !rGMealStatus.ok) && Date.now() - ((rGMealStatus && rGMealStatus.at) || 0) > 8000 && typeof rScheduleGoogleMeals === "function") rScheduleGoogleMeals();
   if (CK.err && !(S.carnetPlan && S.carnetPlan.weeks)) return `<div class="empty"><strong>Repas indisponibles pour l'instant.</strong>${esc(CK.err)}<div class="btns"><button class="btn primary" type="button" data-act="rCarnetRetry">Réessayer</button><a class="btn" href="${CARNET_URL}">Ouvrir le Carnet</a></div></div>`;
@@ -2133,6 +2146,7 @@ function rAdoptMovedSlots(fromW, fromK, toW, toK) {
   };
   write(fromW, fromK, read(fromW, fromK));
   write(toW, toK, read(toW, toK));
+  if (typeof mzWeekSlotsInvalidate === "function") mzWeekSlotsInvalidate();
 }
 /** Persistance légère d’un déplacement : 2 créneaux (+ shopDays) via RPC dédiée, sans scanner tout le menu. */
 async function rPersistRelocation(opts) {

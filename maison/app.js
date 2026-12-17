@@ -1907,6 +1907,24 @@ function listen(hid) {
 }
 // re-render without disturbing an open sheet or a field being typed in
 let pending = false, homePaintTimer = null, softRenderDebounce = null;
+let mzScrollPaintPaused = false, mzScrollPaintT = null, mzScrollPaintPending = false;
+(() => {
+  const mark = () => {
+    mzScrollPaintPaused = true;
+    document.documentElement.classList.add("mz-scrolling");
+    clearTimeout(mzScrollPaintT);
+    mzScrollPaintT = setTimeout(() => {
+      mzScrollPaintPaused = false;
+      document.documentElement.classList.remove("mz-scrolling");
+      if (mzScrollPaintPending) {
+        mzScrollPaintPending = false;
+        if (typeof softRender === "function") softRender();
+      }
+    }, 220);
+  };
+  window.addEventListener("scroll", mark, { passive: true });
+  window.addEventListener("touchmove", mark, { passive: true });
+})();
 function mzKeepCoursesScroll(fn) {
   const keep = screen === "app" && view === "courses";
   const y = keep ? (window.scrollY || window.pageYOffset || 0) : 0;
@@ -1922,12 +1940,18 @@ function softRender() {
   if (screen === "app" && view === "messages" && $("#msgList") && !$("#sheet").open) { renderMsgs(); return; }
   if (screen === "app" && view === "carte" && map && !$("#sheet").open) { drawMarkers(); refreshLocList(); return; }
   if ($("#sheet").open || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) { pending = true; return; }
+  /* Pendant un scroll tactile : ne pas reconstruire #app (ça casse la fluidité iPhone). */
+  if (mzScrollPaintPaused && screen === "app" && (view === "repas" || view === "courses" || view === "home")) {
+    mzScrollPaintPending = true;
+    return;
+  }
   if (screen === "app" && view === "home" && document.querySelector("#ultimate-dashboard") && typeof window.maisonneeHomePaint === "function") {
     // Realtime / courses : regrouper les peintures, sinon l’accueil clignote et rame au scroll.
     clearTimeout(homePaintTimer);
     homePaintTimer = setTimeout(() => {
       homePaintTimer = null;
       if (view !== "home" || typeof window.maisonneeHomePaint !== "function") return;
+      if (mzScrollPaintPaused) { mzScrollPaintPending = true; return; }
       window.maisonneeHomePaint();
       if (typeof updateBadge === "function") updateBadge();
       renderBellOnly();
@@ -1938,6 +1962,10 @@ function softRender() {
   softRenderDebounce = setTimeout(() => {
     softRenderDebounce = null;
     if (typeof mzAppuiEnCours === "function" && mzAppuiEnCours()) { softRender(); return; } // pas sous un doigt qui appuie
+    if (mzScrollPaintPaused && (view === "repas" || view === "courses" || view === "home")) {
+      mzScrollPaintPending = true;
+      return;
+    }
     if ($("#sheet").open || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) {
       pending = true;
       return;
