@@ -4892,8 +4892,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (uxScreen === 'store') {
       return '<section class="mz-shop-screen mz-shop-store" aria-label="Courses en magasin">' +
-        '<header class="mz-shop-store-header"><button type="button" data-act="mzShopBack" class="mz-shop-back">← Préparation</button>' +
-        '<h2>En magasin</h2><p>' + bought + ' / ' + total + ' acheté' + (bought > 1 ? 's' : '') + ' · ' + left + ' à prendre</p></header>' +
+        '<div class="mz-shop-pin mz-shop-pin-store"><header class="mz-shop-store-header"><button type="button" data-act="mzShopBack" class="mz-shop-back">← Préparation</button>' +
+        '<h2>En magasin</h2><p>' + bought + ' / ' + total + ' acheté' + (bought > 1 ? 's' : '') + ' · ' + left + ' à prendre</p></header></div>' +
         (progress ? progress.outerHTML : '') +
         titleHtml + tools +
         '<label class="mz-shop-search"><span aria-hidden="true">⌕</span><input type="search" id="mzShopSearch" class="input" autocomplete="off" aria-label="Rechercher un article" placeholder="Rechercher dans les rayons" value="' + esc(query) + '"></label>' +
@@ -4906,7 +4906,7 @@ document.addEventListener('DOMContentLoaded', function () {
       '<div class="mz-shop-hero"><h2>Préparer mes courses</h2><p><strong>' + left + '</strong> à prendre · <strong>' + bought + '</strong> dans le panier · ' + days + ' jour' + (days > 1 ? 's' : '') + '</p>' +
       '<div class="mz-shop-progress-track" role="progressbar" aria-label="Achats effectués" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><span style="width:' + pct + '%"></span></div></div>' +
       titleHtml +
-      '<div class="mz-shop-sticky-enter"><button class="mz-shop-enter" type="button" data-act="mzShopEnter">🛒 En magasin <span>' + left + ' à prendre</span></button></div>' +
+      '<div class="mz-shop-pin mz-shop-pin-enter"><div class="mz-shop-sticky-enter"><button class="mz-shop-enter" type="button" data-act="mzShopEnter">🛒 En magasin <span>' + left + ' à prendre</span></button></div></div>' +
       tools +
       '<div class="mz-shop-prep-list">' + listHtml + '</div>' +
       '<details class="mz-shop-panel" id="mzShopDays"' + (daysOpen ? ' open' : '') + '><summary><span>Jours et repas</span><small>' + days + ' jour' + (days > 1 ? 's' : '') + ' sélectionné' + (days > 1 ? 's' : '') + '</small></summary>' +
@@ -4942,11 +4942,17 @@ document.addEventListener('DOMContentLoaded', function () {
     if (isShop()) filterStore();
     const header = document.querySelector('header.top');
     if (header) {
-      const h = String(header.offsetHeight);
+      const h = String(Math.round(header.getBoundingClientRect().height));
       if (h !== lastMzHeaderH) {
         lastMzHeaderH = h;
         document.documentElement.style.setProperty('--mz-header-h', h + 'px');
       }
+    }
+    const pin = document.querySelector('.mz-shop-pin-enter, .mz-shop-pin-store');
+    const pinned = pin && pin.querySelector('.mz-shop-sticky-enter, .mz-shop-store-header');
+    if (pin && pinned) {
+      const ph = Math.ceil(pinned.getBoundingClientRect().height);
+      if (ph > 0) pin.style.height = ph + 'px';
     }
     const legacyUp = document.getElementById('cxUp');
     if (legacyUp && view === 'courses') legacyUp.hidden = true;
@@ -5197,8 +5203,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const done = bought.length ? '<section class="mz-shop-offline-group"><h3>Dans le panier<small>' +
       bought.length + '</small></h3>' + bought.map(item).join("") + '</section>' : '';
     return '<section class="mz-shop-screen mz-shop-store mz-shop-offline">' +
-      '<header class="mz-shop-store-header"><h2>En magasin</h2><p>' +
-      bought.length + ' / ' + rows.length + ' acheté(s) · ' + remaining.length + ' à prendre</p></header>' +
+      '<div class="mz-shop-pin mz-shop-pin-store"><header class="mz-shop-store-header"><h2>En magasin</h2><p>' +
+      bought.length + ' / ' + rows.length + ' acheté(s) · ' + remaining.length + ' à prendre</p></header></div>' +
       banner +
       '<label class="mz-shop-search"><span aria-hidden="true">⌕</span>' +
       '<input type="search" class="input" id="mzShopOfflineSearch" autocomplete="off" ' +

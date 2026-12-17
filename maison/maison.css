@@ -2781,18 +2781,28 @@ html.mz-inline-keyboard .composer{top:calc(var(--mz-visible-bottom, 600px) - 8px
 .mz-shop-progress-track{height:9px;overflow:hidden;border-radius:99px;background:rgba(131,184,255,.24);margin-bottom:14px;}
 .mz-shop-progress-track span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#4eb7ff,#91e9ff);}
 
+/* Pin fixed (pas sticky) : sous iOS, sticky sous le header .top tremble encore
+   même sans backdrop-filter (surtout avec overflow-x:clip / translateZ). */
+.mz-shop-pin{margin:0 0 10px;}
+.mz-shop-pin-enter{height:76px;}
+.mz-shop-pin-store{height:112px;}
 .mz-shop-sticky-enter,.mz-shop-store-header{
-  position:sticky;
+  position:fixed;
   top:var(--mz-header-h, calc(env(safe-area-inset-top, 0px) + 52px));
+  left:50%;
+  width:min(640px,100vw);
+  transform:translateX(-50%);
   z-index:4;
-  /* Fond opaque sans blur : le backdrop-filter fait trembler le sticky sur iPhone. */
   background:#071024;
-  margin:0 -16px 10px;
+  margin:0;
   padding:8px 16px 10px;
   box-sizing:border-box;
-  -webkit-backface-visibility:hidden;
-  backface-visibility:hidden;
-  transform:translateZ(0);
+}
+.mz-shop-store-header{padding:10px 16px 9px;}
+body.maison-sheet-open .mz-shop-sticky-enter,
+body.maison-sheet-open .mz-shop-store-header{visibility:hidden;pointer-events:none;}
+@media (orientation: landscape) and (min-width: 900px) and (min-height: 480px){
+  .mz-shop-sticky-enter,.mz-shop-store-header{width:min(1180px,100vw);padding-left:28px;padding-right:28px;}
 }
 .mz-shop-sticky-enter .mz-shop-enter{width:100%;}
 
@@ -2806,7 +2816,7 @@ html.mz-inline-keyboard .composer{top:calc(var(--mz-visible-bottom, 600px) - 8px
 .mz-shop-hist{margin:12px 0 0;}
 .mz-shop-hist-open{width:100%;}
 button.cx-hist-row{width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit;cursor:pointer;}
-.mz-shop-enter{flex:1;min-width:0;min-height:60px;display:flex;justify-content:center;align-items:center;gap:7px;flex-wrap:wrap;padding:11px 10px;border-radius:19px;border:1px solid #a7e9ff;font:800 18px var(--body);color:#092144;background:linear-gradient(145deg,#a5e7ff,#58b5ff 55%,#267cde);box-shadow:inset 0 1px 2px #fff8,0 0 13px #3daaff70;cursor:pointer;}
+.mz-shop-enter{flex:1;min-width:0;min-height:60px;display:flex;justify-content:center;align-items:center;gap:7px;flex-wrap:wrap;padding:11px 10px;border-radius:19px;border:1px solid #a7e9ff;font:800 18px var(--body);color:#092144;background:linear-gradient(145deg,#a5e7ff,#58b5ff 55%,#267cde);box-shadow:inset 0 1px 2px #fff8;cursor:pointer;}
 .mz-shop-enter span{font:700 12px var(--body);white-space:nowrap;}
 
 .mz-shop-inlineadd{margin:8px 0 14px;padding:13px 12px;border:1px solid rgba(93,184,255,.53);border-radius:17px;background:rgba(8,38,83,.57);}
@@ -2824,7 +2834,6 @@ button.cx-hist-row{width:100%;text-align:left;background:none;border:0;font:inhe
 .mz-shop-panel-content{padding:2px 12px 16px;border-top:1px solid rgba(114,178,255,.25);}
 .mz-shop-panel-content .group-h{margin-top:14px;}
 .mz-shop-panel-content .cx-ultimate-days{margin-top:8px;}
-.mz-shop-store-header{padding:10px 0 9px;}
 .mz-shop-hist{margin-top:16px;}
 .mz-shop-back{background:none;border:0;padding:7px 2px 12px;color:#78d6ff;font:750 15px var(--body);cursor:pointer;}
 .mz-shop-store .cx-progress{margin:0 0 12px;}
