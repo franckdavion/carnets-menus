@@ -2288,7 +2288,11 @@ afterRender = (orig => function () {
   if (cxJumpPending && $("#cxList")) { cxJumpPending = false; setTimeout(() => { cxGoList(false); cxUpBtn(); }, 30); }
   cxUpBtn();
 })(afterRender);
-window.addEventListener("scroll", () => cxUpBtn(), { passive: true });
+let cxUpScrollT = 0;
+window.addEventListener("scroll", () => {
+  if (cxUpScrollT) return;
+  cxUpScrollT = requestAnimationFrame(() => { cxUpScrollT = 0; cxUpBtn(); });
+}, { passive: true });
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-act=cxJump],[data-act=cxUp]"); if (!b) return;
   if (b.dataset.act === "cxJump") cxGoList(true);

@@ -2784,12 +2784,14 @@ html.mz-inline-keyboard .composer{top:calc(var(--mz-visible-bottom, 600px) - 8px
   position:sticky;
   top:var(--mz-header-h, calc(env(safe-area-inset-top, 0px) + 52px));
   z-index:4;
-  background:rgba(7,16,36,.96);
-  backdrop-filter:blur(14px);
-  -webkit-backdrop-filter:blur(14px);
+  /* Fond opaque sans blur : le backdrop-filter fait trembler le sticky sur iPhone. */
+  background:#071024;
   margin:0 -16px 10px;
   padding:8px 16px 10px;
   box-sizing:border-box;
+  -webkit-backface-visibility:hidden;
+  backface-visibility:hidden;
+  transform:translateZ(0);
 }
 .mz-shop-sticky-enter .mz-shop-enter{width:100%;}
 
