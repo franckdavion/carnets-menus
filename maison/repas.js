@@ -1762,6 +1762,11 @@ function weekSlots(wk) {
   const out = {};
   for (const k of keys) {
     const p = plan && plan[k], m = meals && meals[k], l = live && live[k];
+    /* Tombeau plan : ne pas ressusciter un créneau depuis un live/meals périmé. */
+    if (p && (p.removed || (p.s && p.s.__removed))) {
+      out[k] = p;
+      continue;
+    }
     let base = slotViewFilled(p) ? p : (slotViewFilled(m) ? m : l);
     const engine = mzEngineSlotView(p, l);
     if (engine) base = engine;
@@ -2174,14 +2179,14 @@ async function rPersistRelocation(opts) {
     window.mzFlushLastErr = null;
     window.mzPlanSeen = data.updated_at || new Date().toISOString();
     if (CK.ready) {
-      try { cev("typeof cloudNow==='function'&&cloudNow()"); } catch (_) {}
       try {
         const proj = cev("typeof mealsPushFromCarnet==='function'?mealsPushFromCarnet():null");
         if (proj && typeof proj.then === "function") await proj;
       } catch (e) { console.warn("projection repas", e); }
     }
     if (typeof saveLocal === "function") try { saveLocal(); } catch (_) {}
-    softRender();
+    /* Pas de softRender ici : la feuille de déplacement est encore ouverte (pending),
+       et rMoveFinishOk repeint la semaine juste après la fermeture. */
     rScheduleGoogleMeals();
     return true;
   } catch (e) {
@@ -3093,13 +3098,17 @@ function rMoveFinishOk(dest, msg) {
   rClearSheetStack();
   const box = document.querySelector("#sheet .r-move-conflict");
   if (box) box.remove();
-  const d = document.querySelector("#sheet");
-  const wasOpen = !!(d && d.open);
   if (typeof closeSheet === "function") closeSheet();
-  else if (wasOpen) d.close();
-  else if (typeof render === "function") render();
+  else {
+    const d = document.querySelector("#sheet");
+    if (d && d.open) d.close();
+  }
+  /* Toujours repeindre : pendant le persist softRender est ignoré (feuille ouverte),
+     et on ne peut pas compter uniquement sur l’événement close du <dialog>. */
+  if (typeof render === "function") render();
+  else if (typeof softRender === "function") softRender();
   rSpeakPersistOk(msg, "courses");
-  if (!wasOpen && typeof rAfterMoveReveal === "function") rAfterMoveReveal();
+  if (typeof rAfterMoveReveal === "function") rAfterMoveReveal();
 }
 async function rMoveRun(mode) {
   if (rMoveBusy) return { ok: false, code: "busy" };
@@ -3142,8 +3151,8 @@ async function rMoveRun(mode) {
     return { ok: false, code: "error" };
   } finally {
     rMoveBusy = false;
-    if (rMove && typeof mzUx !== "undefined") {
-      mzUx.setGroupBusy(document.querySelector("#sheet .r-move-conflict") || document.querySelector("#sheet"), false);
+    if (typeof mzUx !== "undefined") {
+      try { mzUx.setGroupBusy(document.querySelector("#sheet .r-move-conflict") || document.querySelector("#sheet"), false); } catch (_) {}
     }
   }
 }
