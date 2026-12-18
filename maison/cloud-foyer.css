@@ -1,0 +1,35 @@
+.mz-cf-verdict {
+  padding: 14px 16px;
+  border-radius: 18px;
+  margin-bottom: 12px;
+  font-size: 15px;
+  line-height: 1.35;
+  border: 1px solid;
+}
+.mz-cf-verdict.ok { background: linear-gradient(155deg, rgba(40, 120, 90, .22), rgba(8, 28, 22, .85)); border-color: rgba(80, 200, 140, .4); color: #e8fff4; }
+.mz-cf-verdict.warn { background: linear-gradient(155deg, rgba(120, 90, 30, .22), rgba(28, 20, 8, .88)); border-color: rgba(255, 200, 80, .35); color: #fff4dc; }
+.mz-cf-verdict.bad { background: linear-gradient(155deg, rgba(120, 40, 40, .22), rgba(28, 8, 12, .88)); border-color: rgba(255, 120, 120, .4); color: #ffe8e8; }
+.mz-cf-verdict strong { display: block; font: 750 17px/1.25 var(--display, system-ui); margin-bottom: 4px; }
+.mz-cf-panel {
+  margin: 12px 0;
+  padding: 14px 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(74, 182, 255, .45);
+  background: linear-gradient(155deg, rgba(38, 66, 106, .55), rgba(15, 28, 52, .92));
+}
+.mz-cf-h3 { margin: 0 0 10px 2px; font: 700 15px/1.2 var(--display, system-ui); }
+.mz-cf-quota { margin-bottom: 12px; }
+.mz-cf-quota:last-child { margin-bottom: 0; }
+.mz-cf-quota-h { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 6px; }
+.mz-cf-quota-h span:last-child { color: var(--muted); font-weight: 600; }
+.mz-cf-quota-track { height: 8px; border-radius: 6px; background: rgba(0, 12, 30, .45); overflow: hidden; }
+.mz-cf-quota-track span { display: block; height: 100%; border-radius: 6px; }
+.mz-cf-quota-ok .mz-cf-quota-track span { background: linear-gradient(90deg, #3dcf8e, #5ddea8); }
+.mz-cf-quota-warn .mz-cf-quota-track span { background: linear-gradient(90deg, #e6a820, #f5c451); }
+.mz-cf-quota-over .mz-cf-quota-track span { background: linear-gradient(90deg, #d64545, #f2917b); }
+.mz-cf-metrics { margin: 12px 0; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); }
+.mz-cf-metrics div { display: flex; justify-content: space-between; gap: 10px; padding: 11px 12px; font-size: 14px; border-bottom: 1px solid var(--line); }
+.mz-cf-metrics div:last-child { border-bottom: none; }
+.mz-cf-metrics span:first-child { color: var(--muted); }
+.mz-cf-card .btn { margin-top: 10px; }
+.mz-cf-egress { margin-bottom: 12px; }

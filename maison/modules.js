@@ -4820,7 +4820,10 @@ VIEWS.foyer = function () {
   const inHh = new Set(S.members.map(m => m.user_id).filter(Boolean));
   const list = [...ADM.list].sort((a, b) => (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) || String(a.pseudo).localeCompare(String(b.pseudo)));
   const waiting = list.filter(m => m.status === "pending").length;
-  return base + `<h2>Comptes du Carnet de menus</h2>
+  const cloud = typeof window.mzCloudFoyer !== "undefined" && window.mzCloudFoyer.foyerCardHtml
+    ? `<h2>Cloud du foyer</h2>${window.mzCloudFoyer.foyerCardHtml()}`
+    : "";
+  return base + cloud + `<h2>Comptes du Carnet de menus</h2>
     <p class="muted small" style="margin-top:-4px">Tous les comptes du Carnet, famille ou amis. « Valider » donne accès au livre de recettes commun ; seuls les membres de ce foyer partagent votre carnet, vos menus et Maisonnée.</p>
     ${waiting ? `<div class="card warn" style="margin-bottom:10px"><strong>${waiting} compte${waiting > 1 ? "s" : ""} en attente de validation</strong></div>` : ""}
     <div class="list">${list.map(m => `<div class="row"><span class="main"><span class="t">${esc(m.pseudo)}${m.role === "admin" ? " 👑" : ""}${inHh.has(m.id) ? ` <span class="muted small">· ${esc(S.hh.name)}</span>` : ""}</span>

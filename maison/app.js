@@ -2308,6 +2308,7 @@ async function mzEnterCloudBody() {
   }
   try { await loadCloud(hid); } catch (e) { console.warn(e); toast("Synchro en attente (réseau ?)"); }
   listen(hid); screen = "app"; render(); geoTick(); mzStartShopPoll(); mzStartMsgPoll(); mzLoadNoticePrefs();
+  if (typeof mzCloudFoyer !== "undefined" && mzCloudFoyer.refreshIfAdmin) mzCloudFoyer.refreshIfAdmin();
   mzWakeDomotique();
   // le Carnet caché démarre juste après le premier affichage : l'écran d'accueil n'attend plus ses ~25 scripts
   if (typeof mzCarnetBootSoon === "function") {
@@ -3204,6 +3205,7 @@ function renderCore() {
     view = "home";
   }
   const staleBanner = (typeof mzCloudFirst !== "undefined" && mzCloudFirst && mzCloudFirst.banner) ? mzCloudFirst.banner() : "";
+  const cloudBanner = (typeof mzCloudFoyer !== "undefined" && mzCloudFoyer.bannerHtml) ? mzCloudFoyer.bannerHtml() : "";
   const fab = { home: ["Ajouter", "quickAdd"], tasks: ["Tâche", "newTask"], anniv: ["Anniversaire", "newBday"], budget: ["Dépense", "newExp"], docs: ["Document", "newDoc"], edt: ["Créneau", "newSlot"], galerie: ["Photos", "pickPhotos"] }[view];
   if (map) { mapView = { c: map.getCenter(), z: map.getZoom() }; map.remove(); map = null; }
   const composer = view === "messages" && S.v2 ? `<form data-form="msg" class="composer" autocomplete="off"><div class="wrap inline">
@@ -3216,7 +3218,7 @@ function renderCore() {
     : `<span class="inline" style="gap:6px;min-width:0"><button class="icon-btn plain back" data-act="go" data-v="${view === "explore" ? "home" : mod && homePins().includes(view) ? "home" : "explore"}" aria-label="Retour">${I.left}</button>${mod ? mi(view, "sm") : ""}<h1 class="title">${esc(mod ? mod.t : view === "explore" ? "Explorer" : "")}</h1></span>${view === "explore" ? "" : `${avatars}${mzBellHtml()}`}`;
   app.innerHTML = `
     <header class="top"><div class="wrap">${head}</div></header>
-    <main class="wrap view-${view}" id="main">${staleBanner}${mzAuthNeedsLogin && navigator.onLine !== false ? `<div class="card" role="status" style="margin-top:12px"><div class="inline" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>Sans réseau fiable : tes courses et tes cartes restent disponibles. Tu pourras te reconnecter en sortant du magasin.</span><button class="btn" type="button" data-act="auth" data-v="login">Se reconnecter</button></div></div>` : ""}${(() => { try { return VIEWS[view](); } catch (e) { console.warn("Écran", view, e); try { view = "home"; return VIEWS.home(); } catch (_) { return `<p class="muted">Réouverture en cours…</p>`; } } })()}</main>
+    <main class="wrap view-${view}" id="main">${staleBanner}${cloudBanner}${mzAuthNeedsLogin && navigator.onLine !== false ? `<div class="card" role="status" style="margin-top:12px"><div class="inline" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span>Sans réseau fiable : tes courses et tes cartes restent disponibles. Tu pourras te reconnecter en sortant du magasin.</span><button class="btn" type="button" data-act="auth" data-v="login">Se reconnecter</button></div></div>` : ""}${(() => { try { return VIEWS[view](); } catch (e) { console.warn("Écran", view, e); try { view = "home"; return VIEWS.home(); } catch (_) { return `<p class="muted">Réouverture en cours…</p>`; } } })()}</main>
     ${view === "agenda" || (view === "docs" && S.v3) || (view === "galerie" && S.v4) ? `<div class="cal-create" id="calCreate">
       <div class="cal-create-options" id="calCreateOptions" role="group" aria-label="${view === "docs" ? "Ajouter un dossier ou un document" : view === "galerie" ? "Ajouter des photos ou un album" : "Choisir le type de création"}" hidden>
         ${view === "docs" ? `
