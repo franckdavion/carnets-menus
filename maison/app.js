@@ -105,7 +105,6 @@ async function showPushSettings() {
     <p class="muted small">Chaque téléphone doit activer les notifications séparément. Ces choix valent pour tous vos appareils.</p>
     <div class="card" style="display:grid;gap:14px">
       <p style="margin:0"><strong>Ce qui m'arrive</strong></p>
-      ${sw("messages", "Messages", "un nouveau message du foyer", prOk)}
       ${sw("shopping", "Ajouts aux courses", "un article ajouté par un autre membre. Écran allumé : tout de suite. iPhone verrouillé : dans la minute, si les notifications sont activées sur cet appareil.", prOk)}
       ${sw("agenda", "Agenda du foyer", "un événement ajouté, modifié ou retiré par un autre membre. Écran allumé : tout de suite. iPhone verrouillé : les nouveaux événements, dans la minute.", prOk)}
       ${sw("reminders", "Rappels de rendez-vous", "rendez-vous Maisonnée, même répétés (ceux de Google sont rappelés par Google Agenda)", prOk)}
@@ -175,6 +174,7 @@ let screen = "loading";                       // loading | welcome | auth | setu
 let authMode = "login", authErr = "", setupErr = "", joinPreview = null;
 let view = LS.get("mz_view", "home");
 if (view === "today") view = "home";
+if (typeof mzModuleEnabled === "function" && !mzModuleEnabled(view)) { view = "home"; LS.set("mz_view", "home"); }
 let who = null;                               // member filter on Today and Tâches
 let weekA = mondayOf(today()), weekR = mondayOf(today());
 let repasTab = "menu";
@@ -1694,13 +1694,16 @@ async function loadCloud(hid) {
   if (typeof window.mzResetHomePaint === "function") window.mzResetHomePaint();
   if (screen === "app" && view === "home" && typeof window.maisonneeHomePaint === "function") window.maisonneeHomePaint();
   mzWakeDomotique();
+  const msgFetch = (typeof mzModuleEnabled === "function" && !mzModuleEnabled("messages"))
+    ? Promise.resolve({ data: [], error: null })
+    : sb.from("messages").select("*").eq("household_id", hid).order("created_at", { ascending: false }).limit(300);
   const [tk, lg, ev, ml, sh, ms, lc] = await Promise.all([
     sb.from("tasks").select("*").eq("household_id", hid).eq("archived", false),
     sb.from("task_log").select("*").eq("household_id", hid).gte("done_on", since),
     sb.from("events").select("*").eq("household_id", hid),
     sb.from("meals").select("*").eq("household_id", hid).gte("day", addDays(today(), -14)),
     sb.from("shopping_items").select("*").eq("household_id", hid),
-    sb.from("messages").select("*").eq("household_id", hid).order("created_at", { ascending: false }).limit(300),
+    msgFetch,
     sb.from("member_locations").select("*").eq("household_id", hid)
   ]);
   const [bd, ex, dc, sc] = await Promise.all(["birthdays", "expenses", "documents", "schedule"].map(t => sb.from(t).select("*").eq("household_id", hid)));
@@ -1903,7 +1906,7 @@ function listen(hid) {
   });
   rt.on("postgres_changes", { event: "UPDATE", schema: "public", table: "households", filter: "id=eq." + hid }, p => { S.hh = p.new; saveLocal(); mzRtBump("hh"); });
   rt.subscribe();
-  listenMsgs(hid);
+  if (typeof mzModuleEnabled !== "function" || mzModuleEnabled("messages")) listenMsgs(hid);
 }
 // re-render without disturbing an open sheet or a field being typed in
 let pending = false, homePaintTimer = null, softRenderDebounce = null;
@@ -1937,7 +1940,7 @@ function mzKeepCoursesScroll(fn) {
 }
 function softRender() {
   // live views update in place so typing a message or looking at the map is not interrupted
-  if (screen === "app" && view === "messages" && $("#msgList") && !$("#sheet").open) { renderMsgs(); return; }
+  if (screen === "app" && view === "messages" && typeof mzModuleEnabled === "function" && mzModuleEnabled("messages") && $("#msgList") && !$("#sheet").open) { renderMsgs(); return; }
   if (screen === "app" && view === "carte" && map && !$("#sheet").open) { drawMarkers(); refreshLocList(); return; }
   if ($("#sheet").open || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) { pending = true; return; }
   /* Pendant un scroll tactile : ne pas reconstruire #app (toutes les vues). */
@@ -2365,7 +2368,7 @@ document.addEventListener("visibilitychange", async () => {
           mzRtBump(rtKey);
         }
       } else {
-        mzPollMsgs();
+        if (typeof mzModuleEnabled !== "function" || mzModuleEnabled("messages")) mzPollMsgs();
         await mzPollShopAdds();
         await loadCloud(hid);
         mzRtBump("load");
@@ -2608,6 +2611,7 @@ function markMsgsRead() {
 }
 const unread = () => { const r = readCursor(); return (S.msgs || []).filter(m => !isOwnMsg(m) && msgTime(m.created_at) > r).length; };
 function updateBadge() {
+  if (typeof mzModuleEnabled === "function" && !mzModuleEnabled("messages")) return;
   const b = $("#msgBadge");
   if (view === "messages") markMsgsRead();
   if (!b) return;
@@ -2658,6 +2662,7 @@ function mzBroadcastMsg(payload) {
   try { rtMsg.send({ type: "broadcast", event: "chat", payload }); } catch (_) {}
 }
 function listenMsgs(hid) {
+  if (typeof mzModuleEnabled === "function" && !mzModuleEnabled("messages")) return;
   if (rtMsg) { try { sb.removeChannel(rtMsg); } catch (_) {} rtMsg = null; }
   if (!sb || !hid || !S.v2) return;
   rtMsg = sb.channel("foyer-msg-" + hid, { config: { broadcast: { ack: false, self: false } } });
@@ -2674,6 +2679,7 @@ function listenMsgs(hid) {
 }
 let mzMsgPollBusy = false, mzMsgPollTimer = null;
 async function mzPollMsgs() {
+  if (typeof mzModuleEnabled === "function" && !mzModuleEnabled("messages")) return;
   if (mzMsgPollBusy || mode !== "cloud" || !sb || !S.hh || !S.v2 || document.visibilityState !== "visible") return;
   mzMsgPollBusy = true;
   try {
@@ -2690,6 +2696,7 @@ async function mzPollMsgs() {
 }
 function mzStartMsgPoll() {
   clearInterval(mzMsgPollTimer);
+  if (typeof mzModuleEnabled === "function" && !mzModuleEnabled("messages")) return;
   // 4 s seulement dans Messages ; ailleurs 20 s (le temps réel prévient déjà des nouveaux messages)
   let mzMsgTick = 0;
   mzMsgPollTimer = setInterval(() => { if (view === "messages" || ++mzMsgTick % 5 === 0) mzPollMsgs(); }, 4000);
@@ -3166,6 +3173,7 @@ const I = {
   tasks: '<svg viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.2"/><path d="M11 7h9"/><circle cx="6" cy="17" r="2.2"/><path d="M11 17h9"/></svg>',
   agenda: '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
   repas: '<svg viewBox="0 0 24 24"><path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10"/><path d="M17 21V3c-2.2 1.2-3.5 3.6-3.5 7v4H17"/></svg>',
+  courses: '<svg viewBox="0 0 24 24"><path d="M5.5 5h16l-1.4 8.5H7L5.5 5z"/><path d="M8 20.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17 20.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/><path d="M3 5h2"/></svg>',
   foyer: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8.5" r="3.2"/><path d="M3 20c.6-3.4 3-5.5 6-5.5s5.4 2.1 6 5.5"/><circle cx="17" cy="9.5" r="2.5"/><path d="M16.5 14.6c2.4.2 4 1.9 4.5 4.9"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>',
@@ -3178,7 +3186,7 @@ const I = {
   pin: '<svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.4"/></svg>',
   send: '<svg viewBox="0 0 24 24"><path d="M4 12 20 4l-4 16-4.5-6.5z"/><path d="m11.5 13.5 4-4"/></svg>'
 };
-const TABS = [["today", "Aujourd'hui", I.today], ["tasks", "Tâches", I.tasks], ["agenda", "Agenda", I.agenda], ["repas", "Repas", I.repas], ["messages", "Messages", I.chat]];
+const TABS = [["today", "Aujourd'hui", I.today], ["tasks", "Tâches", I.tasks], ["agenda", "Agenda", I.agenda], ["repas", "Repas", I.repas]];
 
 /* ---------- render ---------- */
 let mzLastRenderView = null;
@@ -3197,6 +3205,7 @@ function renderCore() {
   if (screen === "welcome") return renderWelcome(app);
   if (screen === "auth") return renderAuth(app);
   if (screen === "setup") return renderSetup(app);
+  if (typeof mzModuleEnabled === "function" && !mzModuleEnabled(view)) { view = "home"; LS.set("mz_view", "home"); }
   if (!VIEWS[view]) {
     if (view === "fidelite") {
       app.innerHTML = `<div class="wrap"><p class="muted" style="margin-top:24px">Les cartes de fidélité ne sont pas chargées. Rechargez la page.</p></div>`;
@@ -3208,9 +3217,6 @@ function renderCore() {
   const cloudBanner = (typeof mzCloudFoyer !== "undefined" && mzCloudFoyer.bannerHtml) ? mzCloudFoyer.bannerHtml() : "";
   const fab = { home: ["Ajouter", "quickAdd"], tasks: ["Tâche", "newTask"], anniv: ["Anniversaire", "newBday"], budget: ["Dépense", "newExp"], docs: ["Document", "newDoc"], edt: ["Créneau", "newSlot"], galerie: ["Photos", "pickPhotos"] }[view];
   if (map) { mapView = { c: map.getCenter(), z: map.getZoom() }; map.remove(); map = null; }
-  const composer = view === "messages" && S.v2 ? `<form data-form="msg" class="composer" autocomplete="off"><div class="wrap inline">
-      <textarea class="input" name="body" rows="1" maxlength="2000" placeholder="Écrire au foyer…" aria-label="Message"></textarea>
-      <button class="send" type="submit" aria-label="Envoyer">${I.send}</button></div></form>` : "";
   const mod = modOf(view), isHome = view === "home";
   const avatars = `<button class="stack" data-act="go" data-v="foyer" aria-label="Ma famille">${members().slice(0, 4).map(m => av(m)).join("")}</button>`;
   const head = isHome
@@ -3232,13 +3238,12 @@ function renderCore() {
       </div>
       <button type="button" class="fab cal-create-fab mz-round-btn mz-round-btn--md" id="calCreateButton" data-act="calCreateToggle" aria-label="${view === "docs" ? "Ajouter dans Documents" : view === "galerie" ? "Ajouter dans la galerie" : "Créer dans l'agenda"}" aria-controls="calCreateOptions" aria-expanded="false">${I.plus}</button>
     </div>` : fab && view !== "galerie" ? `<button type="button" class="fab mz-round-btn mz-round-btn--md" data-act="${fab[1]}" aria-label="${esc(fab[0] === "Ajouter" ? "Ajouter" : "Créer : " + fab[0])}">${I.plus}</button>` : ""}
-    ${composer}
-    <nav class="pill" aria-label="Navigation">
+    <nav class="pill pill--main" aria-label="Navigation">
       <button data-act="go" data-v="home" ${isHome ? 'aria-current="page"' : ""}>${I.home}<span>Accueil</span></button>
-      <button data-act="go" data-v="messages" ${view === "messages" ? 'aria-current="page"' : ""}>${I.chat}<span>Messages</span><i class="badge" id="msgBadge" hidden></i></button>
+      <button data-act="go" data-v="repas" ${view === "repas" ? 'aria-current="page"' : ""}>${I.repas}<span>Repas</span></button>
+      <button data-act="go" data-v="courses" ${view === "courses" ? 'aria-current="page"' : ""}>${I.courses}<span>Courses</span></button>
       <button data-act="go" data-v="explore" ${view === "explore" ? 'aria-current="page"' : ""}>${I.grid}<span>Explorer</span></button>
     </nav>`;
-  if (view === "messages") { renderMsgs(); mzPollMsgs(); }
   if (view === "carte") mountMap();
   if (typeof afterRender === "function") afterRender();
   if (view === "home" && typeof window.maisonneeHomePaint === "function") {
@@ -4152,6 +4157,7 @@ document.addEventListener("click", async e => {
       window.location.assign(CARNET_URL + (CARNET_URL.indexOf("?") >= 0 ? "&" : "?") + "depuis=maisonnee");
       break;
     }
+      if (typeof mzModuleEnabled === "function" && !mzModuleEnabled(v)) break;
       if (v === "presences" && typeof PR !== "undefined") { const d = today(); PR.y = +d.slice(0,4); PR.m = +d.slice(5,7); PR.wk = mondayOf(d); PR.tab = "cal"; prScrollState = null; }
       document.documentElement.classList.remove("mz-scrolling");
       if (v === "home" && typeof window.mzResetHomePaint === "function") window.mzResetHomePaint();

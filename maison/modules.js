@@ -41,7 +41,6 @@ const MODS = [
   { k: "tasks", t: "Tâches", g: "Essentiels", sub() { const n = live().filter(t => t.next_due <= today()).length; return live().length ? (n ? `${plural(n, "tâche", "tâches")} aujourd'hui` : "Tout est fait") : "Ajoutez vos tâches"; } },
   { k: "agenda", t: "Calendrier", g: "Essentiels", sub() { const n = occurrences(today(), addDays(today(), 6)).length; return n ? `${plural(n, "événement", "événements")} cette semaine` : "Semaine libre"; } },
   { k: "courses", t: "Courses", g: "Essentiels", sub() { const n = typeof mzShopTodoCount === "function" ? mzShopTodoCount() : S.shop.filter(x => !x.done).length; if (n == null) { if (typeof window.CK !== "undefined" && CK.shopSyncErr) return "Synchronisation à réessayer"; if (typeof mzFastBootOn === "function" && mzFastBootOn() && Array.isArray(S.shop)) { const a = S.shop.filter(x => x && !x.done).length; if (a) return "≈ " + plural(a, "article", "articles") + " · sync…"; } if (typeof mzShopCloudInitPending === "function" && mzShopCloudInitPending()) return "Initialisation…"; if (typeof mzShopCloudPending === "function" && mzShopCloudPending()) return "Synchronisation…"; return "Synchronisation…"; } return n ? plural(n, "article", "articles") : "Liste vide"; } },
-  { k: "messages", t: "Messages", g: "Essentiels", sub() { const n = unread(); if (n) return plural(n, "nouveau message", "nouveaux messages"); const l = S.msgs.at(-1); return l ? `${(member(l.member_id) || {}).name || "?"} : ${l.body}` : "Écrivez au foyer"; } },
   { k: "repas", t: "Repas", g: "Essentiels", sub() { const name = carnetMealName(today(), "soir"); return name === null ? "Menu en cours de synchronisation" : name ? `Ce soir : ${name}` : "Rien de prévu ce soir"; } },
   { k: "recettes", t: "Recettes", g: "Essentiels", sub() { return (S.recipes && S.recipes.length ? plural(S.recipes.length, "recette", "recettes") + " · " : "") + "ouvrir le Carnet"; } },
   { k: "galerie", t: "Galerie", g: "Essentiels", sub() { const n = S.photos.length; return n ? plural(n, "photo", "photos") : "Vos photos de famille"; } },
@@ -73,8 +72,9 @@ const homePins = () => {
     }
   }
   try {
-    if (window.maisonHomeStore && window.maisonHomeStore.sortKeys) return window.maisonHomeStore.sortKeys(pins);
+    if (window.maisonHomeStore && window.maisonHomeStore.sortKeys) pins = window.maisonHomeStore.sortKeys(pins);
   } catch (_) {}
+  if (typeof mzModuleEnabled === "function") pins = pins.filter(mzModuleEnabled);
   return pins;
 };
 let exploreEdit = false;
@@ -3553,7 +3553,7 @@ VIEWS.home = function () {
   return `<div class="home-main">${meName ? `<p class="hello">Bonjour ${esc(meName)}</p>` : ""}<h1 class="day">${esc(fmtLong(d))}</h1>
     ${ribbon}
     ${due.length ? `<div class="list" style="margin-top:12px">${due.slice(0, 3).map(t => taskRow(t)).join("")}${due.length > 3 ? `<button class="row more" data-act="go" data-v="tasks">Voir les ${due.length} tâches du jour</button>` : ""}</div>` : ""}</div>
-    <div class="home-side"><div class="tiles">${pins.map(k => { const m = modOf(k); const badge = k === "messages" ? unread() : 0; return `<button class="tile" data-act="go" data-v="${k}"><span class="tile-t">${esc(m.t)}</span><span class="tile-s">${esc(m.sub())}</span>${mi(k)}${badge ? `<i class="badge tile-badge">${badge > 9 ? "9+" : badge}</i>` : ""}</button>`; }).join("")}</div>
+    <div class="home-side"><div class="tiles">${pins.map(k => { const m = modOf(k); if (!m) return ""; return `<button class="tile" data-act="go" data-v="${k}"><span class="tile-t">${esc(m.t)}</span><span class="tile-s">${esc(m.sub())}</span>${mi(k)}</button>`; }).join("")}</div>
     ${pins.length ? "" : `<div class="empty"><strong>L'accueil est vide.</strong>Choisissez les modules à afficher dans Explorer.</div>`}</div>`;
 };
 VIEWS.today = VIEWS.home;
@@ -3875,7 +3875,7 @@ function slotSheet(s) {
 
 /* ---------- quick add from home ---------- */
 function quickAdd() {
-  const acts = [["galerie", "Photos", "pickPhotos"], ["tasks", "Tâche", "newTask"], ["agenda", "Événement", "newEvent"], ["agenda", "Rendez-vous", "newAppointment"], ["courses", "Article de courses", "goShop"], ["budget", "Dépense", "newExp"], ["anniv", "Anniversaire", "newBday"], ["docs", "Document", "newDoc"], ["edt", "Créneau", "newSlot"], ["messages", "Message", "goMsg"]];
+  const acts = [["galerie", "Photos", "pickPhotos"], ["tasks", "Tâche", "newTask"], ["agenda", "Événement", "newEvent"], ["agenda", "Rendez-vous", "newAppointment"], ["courses", "Article de courses", "goShop"], ["budget", "Dépense", "newExp"], ["anniv", "Anniversaire", "newBday"], ["docs", "Document", "newDoc"], ["edt", "Créneau", "newSlot"]];
   openSheet("Ajouter", `<div class="sq-grid" style="margin-top:10px">${acts.map(([k, l, a]) => `<button class="sq" data-act="${a}"><span class="sq-ic">${mi(k)}</span><span class="sq-t">${l}</span></button>`).join("")}</div>`);
 }
 
@@ -3892,7 +3892,6 @@ document.addEventListener("click", async e => {
       location.assign(CARNET_URL + "?depuis=maisonnee&ajouter=1");
       break;
     case "goShop": closeSheet(); view = "courses"; render(); setTimeout(() => { const i = $("#shopIn"); if (i) i.focus(); }, 50); break;
-    case "goMsg": closeSheet(); view = "messages"; render(); setTimeout(() => { const t = $(".composer textarea"); if (t) t.focus(); }, 50); break;
     case "calPick": calSel = v; if (v.slice(0, 7) !== calMonth.slice(0, 7)) calMonth = v.slice(0, 7) + "-01"; render(); break;
     case "calMonthToggle": {
       calMonthOpen = !calMonthOpen;

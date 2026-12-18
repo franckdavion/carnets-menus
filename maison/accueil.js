@@ -3,7 +3,7 @@ window.maisonHomeStore = (() => {
   const LEGACY_KEY = "maisonnee_ultimate_v3_grid_v1";
   const GEO_KEY = "maisonnee_home_geo_v1";
   const LAST_ME = "maisonnee_home_member_last";
-  const DEFAULT_ORDER = ["agenda","repas","courses","recettes","tasks","messages","presences","foyer","anniv","docs","budget","carte","galerie","edt","domotique","fidelite","animaux"];
+  const DEFAULT_ORDER = ["agenda","repas","courses","recettes","tasks","presences","foyer","anniv","docs","budget","carte","galerie","edt","domotique","fidelite","animaux"];
   function memberKey() {
     const id = (typeof S !== "undefined" && S.me) ? String(S.me) : "";
     if (id) {
@@ -124,7 +124,8 @@ window.maisonHomeStore = (() => {
   function sortKeys(keys) {
     const saved = read().order;
     const order = Array.isArray(saved) && saved.length ? saved : DEFAULT_ORDER;
-    return [...keys].sort((a, b) => {
+    const list = typeof mzModuleEnabled === "function" ? keys.filter(mzModuleEnabled) : keys.filter(k => k !== "messages");
+    return [...list].sort((a, b) => {
       const ia = order.indexOf(a), ib = order.indexOf(b);
       const da = DEFAULT_ORDER.indexOf(a), db = DEFAULT_ORDER.indexOf(b);
       return (ia < 0 ? 900 + (da < 0 ? 50 : da) : ia) - (ib < 0 ? 900 + (db < 0 ? 50 : db) : ib);
@@ -157,7 +158,7 @@ window.maisonHomeStore = (() => {
 (()=>{'use strict';
 const items=[
 ['agenda','Calendrier','📅'],['repas','Repas','🍽️'],['courses','Courses','🛒'],['recettes','Recettes','📖'],
-['tasks','Tâches','✅'],['messages','Messages','💬'],['presences','Présences','👧'],['foyer','Ma famille','👨‍👩‍👧'],
+['tasks','Tâches','✅'],['presences','Présences','👧'],['foyer','Ma famille','👨‍👩‍👧'],
 ['anniv','Anniversaires','🎂'],['docs','Documents','📁'],['budget','Budget','💶'],['carte','Localisation','📍'],
 ['galerie','Galerie','📸'],['edt','Emploi du temps','🗓️'],['domotique','Domotique','🏠'],['fidelite','Cartes de fidélité','💳'],['animaux','Mes animaux','🐾']
 ];
