@@ -311,7 +311,7 @@ window.domWakeAfterAuth = function () {
     domScheduleState(true, () => paint());
     void Promise.all([
       domMelRefreshStatus().then(() => domMelRefreshState(true)),
-      typeof domDreameRefreshState === "function" ? domDreameRefreshState(true) : null,
+      (maisonDreameOn() && typeof domDreameRefreshState === "function") ? domDreameRefreshState(true) : null,
       typeof domStRefreshState === "function" ? domStRefreshState(true) : null
     ]).then(() => paint());
   }
@@ -329,7 +329,7 @@ document.addEventListener("click", e => {
     domZone = ""; domTab = "board";
     setTimeout(domPollOnView, 0);
     setTimeout(domMelPollOnView, 0);
-    setTimeout(domDreamePollOnView, 0);
+    if (maisonDreameOn()) setTimeout(domDreamePollOnView, 0);
     setTimeout(domStPollOnView, 0);
   }
 }, true);
@@ -672,7 +672,11 @@ async function domRunStCommand(fn) {
   domStLastCmdAt = now;
   return fn();
 }
+function maisonDreameOn() {
+  return typeof maisonDreameEnabled === "function" ? maisonDreameEnabled() : window.MAISON_DREAME_ENABLED === true;
+}
 function domDreameLinked() {
+  if (!maisonDreameOn()) return false;
   return !!domDreameStatus.connected;
 }
 function domDreameSummary() {
@@ -820,6 +824,7 @@ function dreameClientError(e) {
   return e instanceof Error ? e : new Error(msg);
 }
 async function dreameServer(action, body) {
+  if (!maisonDreameOn()) return Promise.reject(new Error("Dreame désactivé dans Maisonnée."));
   const run = async () => {
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), dreameClientTimeoutMs(action, body)) : null;
@@ -853,7 +858,7 @@ async function dreameServer(action, body) {
   return p;
 }
 async function domDreameRefreshStatus() {
-  if (mode !== "cloud" || !S.hh) return;
+  if (!maisonDreameOn() || mode !== "cloud" || !S.hh) return;
   const now = Date.now();
   if (now - domDreameStatusAt < 60000) return;
   try {
@@ -874,7 +879,7 @@ async function domDreameRefreshStatus() {
   }
 }
 async function domDreameRefreshState(force) {
-  if (!domDreameLinked() || mode !== "cloud") return false;
+  if (!maisonDreameOn() || !domDreameLinked() || mode !== "cloud") return false;
   const now = Date.now();
   if (!force && now - domDreameStateAt < DOM_DREAME_STATE_MIN_MS) return false;
   if (domDreameStateInflight) return domDreameStateInflight;
@@ -912,7 +917,7 @@ async function domDreameRefreshState(force) {
   return req.then(res => !!(res && res.ok));
 }
 function domDreamePollOnView() {
-  if (view !== "domotique") return;
+  if (!maisonDreameOn() || view !== "domotique") return;
   try { domDreameRestoreState(); } catch (_) {}
   const force = !domDreameStateAt;
   const loadState = () => domDreameRefreshState(force)
@@ -1591,7 +1596,7 @@ function domSettingsLegacy(zone) {
     ? `<hr class="dom-settings-split"><h4 class="dom-settings-sub">MELCloud · Mitsubishi</h4><p class="muted">Compte relié${domMelStatus.device_name ? " · " + esc(domMelStatus.device_name) : ""}. Mot de passe côté serveur uniquement.</p><div class="btns"><button class="btn" data-dom-mel-devices>Choisir un appareil</button><button class="btn ghost danger" data-dom-mel-disconnect>Délier MELCloud</button></div>`
     : `<hr class="dom-settings-split"><h4 class="dom-settings-sub">MELCloud · Mitsubishi</h4><p class="muted">Reliez le compte de l'application MELCloud pour le chauffage.</p><button class="btn primary" data-dom-mel-connect>Relier MELCloud</button>`)
     : "";
-  const dre = !zone && cloud ? (domDreameLinked()
+  const dre = !zone && cloud && maisonDreameOn() ? (domDreameLinked()
     ? `<hr class="dom-settings-split"><h4 class="dom-settings-sub">Dreame Home</h4><p class="muted">Compte relié${domDreameStatus.device_name ? " · " + esc(domDreameStatus.device_name) : ""}. Mot de passe côté serveur uniquement.</p><div class="btns"><button class="btn" data-dom-dreame-rooms>Pièces de l'aspirateur ›</button><button class="btn" data-dom-dreame-progs>Programmes de nettoyage ›</button><button class="btn" data-dom-dreame-devices>Choisir un aspirateur</button><button class="btn ghost danger" data-dom-dreame-disconnect>Délier Dreame</button></div>`
     : `<hr class="dom-settings-split"><h4 class="dom-settings-sub">Dreame Home</h4><p class="muted">Reliez le compte Dreame Home (e-mail + mot de passe de l'app, région EU).</p><button class="btn primary" data-dom-dreame-connect>Relier Dreame Home</button>`)
     : "";
@@ -1602,7 +1607,7 @@ function domSettingsLegacy(zone) {
   openSheet("Réglages · " + heading, `<div class="dom-settings">${connect}${mel}${dre}${stv}<p class="muted small">Version domotique · build 20261101e02</p><p class="muted">Gérez les équipements de ${zone ? "cette zone" : "vos trois zones Shelly"}.</p>${!zone ? '<button type="button" class="btn" data-mz-dom-favs-config>Personnaliser mes 3 accès rapides ›</button><button type="button" class="btn" data-dom-rooms-manage>Gérer les pièces ›</button>' : ""}<div class="dom-settings-list">${rows.map(x => `<button type="button" class="btn dom-settings-row" data-dom-edit="${esc(x.id)}"><span>${esc(x.name)} <small class="muted">· ${DOM_ZONES[x.zone]}</small></span><span>Modifier ›</span></button>`).join("") || '<p class="muted">Aucun équipement configuré.</p>'}</div><button class="btn primary" data-dom-add="${zone || "exterieur"}">＋ Ajouter un appareil</button></div>`);
   if (!zone && cloud) {
     domMelRefreshStatus().catch(() => {});
-    domDreameRefreshStatus().catch(() => {});
+    if (maisonDreameOn()) domDreameRefreshStatus().catch(() => {});
     domStRefreshStatus().catch(() => {});
     domHaRefreshStatus().catch(() => {});
   }
@@ -1719,7 +1724,7 @@ function mzDsetServices(){
   const services=[
     ["shelly","⚡","Shelly Cloud","Volets et éclairages",domConnected()],
     ["mel","♨️","MELCloud","Chauffage Mitsubishi",domMelLinked()],
-    ["dreame","🤖","Dreame Home","Aspirateur D20 Ultra",domDreameLinked()],
+    ...(maisonDreameOn() ? [["dreame","🤖","Dreame Home","Aspirateur D20 Ultra",domDreameLinked()]] : []),
     ["tv","📺","Télévision","Home Assistant · Samsung",tvReady()]
   ];
   return `<div class="mz-dset-content">
@@ -1892,8 +1897,11 @@ function domIntegrationRoom(integ) {
   if (assign[integ.key] !== undefined) return assign[integ.key];
   return integ.defaultRoom;
 }
+function domIntegrationsActive() {
+  return DOM_INTEGRATIONS.filter(i => i.key !== "_dreame" || maisonDreameOn());
+}
 function domIntegrationsForRoom(roomId) {
-  return DOM_INTEGRATIONS.filter(i => domIntegrationRoom(i) === roomId);
+  return domIntegrationsActive().filter(i => domIntegrationRoom(i) === roomId);
 }
 function domIntegRoomPicker(integKey) {
   const { rooms, assign } = domHomeRead();
@@ -2093,6 +2101,7 @@ function domMelDevicePickerSheet() {
   }).catch(err => toast(err.message));
 }
 function domDreameEqCard() {
+  if (!maisonDreameOn()) return "";
   if (!domDreameLinked()) {
     return `<article class="dom-eq-card dom-eq-dreame is-pending"><button type="button" class="dom-eq-open" data-dom-dreame-open>${domEqCardTop("🤖", "Dreame D20 Ultra")}<small>Non connecté</small></button></article>`;
   }
@@ -2109,6 +2118,7 @@ function domDreameEqCard() {
   return `<article class="dom-eq-card dom-eq-dreame"><button type="button" class="dom-eq-open" data-dom-dreame-open>${domEqCardTop("🤖", esc(st.device_name || domDreameStatus.device_name || "Dreame"))}<small>${esc(line)}</small><small class="dom-dreame-card-where">Robot : ${esc(where)}</small></button>${actions}</article>`;
 }
 function domDreameSheet(fromRefresh) {
+  if (!maisonDreameOn()) return;
   if (!domDreameLinked()) {
     openSheet("Dreame D20 Ultra", `<div class="dom-pending"><p class="muted">Dreame Home non relié</p><p>Reliez votre compte Dreame Home pour voir l'état et envoyer des commandes depuis Maisonnée.</p><button type="button" class="btn primary" data-dom-dreame-connect>Relier Dreame Home</button><button type="button" class="btn ghost" data-act="closeSheet">Fermer</button></div>`);
     return;
@@ -2533,7 +2543,7 @@ function mzDomTestBoard(){
   const favs=mzDomFavorites().map(key=>`<button type="button" class="mz-dom-fav" data-mz-dom-fav="${esc(key)}" aria-label="Afficher ${esc(mzDomFavText(key))}"><span class="mz-dom-fav-icon" aria-hidden="true">${mzDomFavIcon(key)}</span><span>${esc(mzDomFavText(key))}</span></button>`).join("");
   const extras=[
     domMelLinked()?domMelEqCard():domPlaceholderCard("mitsu","Chauffage Mitsubishi","♨️","Non connecté"),
-    domDreameLinked()?domDreameEqCard():domPlaceholderCard("dreame","Dreame D20 Ultra","🤖","Non connecté")
+    ...(maisonDreameOn() ? [domDreameLinked()?domDreameEqCard():domPlaceholderCard("dreame","Dreame D20 Ultra","🤖","Non connecté")] : [])
   ].join("");
   return `<div class="mz-dom-compact">
     <div class="mz-dom-pulse"><span>▤ ${n("volet")} volets</span><span>💡 ${n("lumiere")} éclairages</span><span>🚪 ${n("portail")} accès</span></div>
@@ -2565,7 +2575,7 @@ function domBoard() {
   const eq = rooms.map(r => `<article class="dom-eq-card"><button type="button" class="dom-eq-open" data-dom-room="${esc(r.id)}">${domEqCardTop(esc(r.ico), esc(r.t))}<small>${esc(domRoomSummary(r))}</small></button></article>`);
   const pending = mode === "demo" ? "Mode démo — ouvrez le vrai foyer" : "Non connecté";
   eq.push(domMelLinked() ? domMelEqCard() : domPlaceholderCard("mitsu", "Chauffage Mitsubishi", "♨️", pending));
-  eq.push(domDreameLinked() ? domDreameEqCard() : domPlaceholderCard("dreame", "Dreame D20 Ultra", "🤖", pending));
+  if (maisonDreameOn()) eq.push(domDreameLinked() ? domDreameEqCard() : domPlaceholderCard("dreame", "Dreame D20 Ultra", "🤖", pending));
   eq.push(tvReady() ? domStEqCard() : domPlaceholderCard("tv", "Samsung TV", "📺", pending));
   return `<article class="dom-hero">
     <button type="button" class="dom-hero-media" data-dom-tab="house" aria-label="Ouvrir la vue maison">
