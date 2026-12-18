@@ -2,7 +2,7 @@
 
 ## Activation (manuelle)
 
-GitHub → Settings → Pages → déployer depuis la branche `github-pages-autonomy-20261207` ou `gh-pages` après fusion, dossier `/ (root)`.
+GitHub → Settings → Pages → **en production le site suit la branche `pages-publication-20261207`** (pas seulement `gh-pages`). Après chaque livraison : mettre cette branche au même commit que `main`, puis `git push origin pages-publication-20261207`. Branches de secours possibles : `gh-pages` ou `github-pages-autonomy-20261207`, dossier `/ (root)`.
 
 ## Capacitor (`maison/natif/`)
 
