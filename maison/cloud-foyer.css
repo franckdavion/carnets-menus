@@ -33,3 +33,4 @@
 .mz-cf-metrics span:first-child { color: var(--muted); }
 .mz-cf-card .btn { margin-top: 10px; }
 .mz-cf-egress { margin-bottom: 12px; }
+.mn-house-grid .mn-house-item-cloud { grid-column: 1 / -1; }

@@ -283,6 +283,27 @@
     `;
   }
 
+  function homeCardHtml() {
+    if (!isAdmin()) return "";
+    const v = combineVerdict(state.probe, state.quota);
+    const line = !state.probe ? "Vérification en cours…"
+      : v.cls === "bad" ? "Problème cloud"
+        : v.cls === "warn" ? "À surveiller"
+          : (state.quota && !state.quota.error && state.quota.overall === "ok") ? "Free OK · " + state.probe.ms + " ms"
+            : "Joignable · " + state.probe.ms + " ms";
+    return `<div class="mn-house-item mn-house-item-cloud" data-module="cloud">
+      <button type="button" class="mn-card mn-card-domotique mz-cf-home-card" data-act="mzCloudFoyerOpen">
+        <span class="mn-card-h">
+          <img src="assets/modules3d/domotique.svg" alt="" width="46" height="46">
+          <span>Cloud du foyer</span>
+          <span class="mn-chev" aria-hidden="true">›</span>
+        </span>
+        <strong>${esc(line)}</strong>
+        <small>Serveur partagé · Carnet &amp; Maisonnée</small>
+      </button>
+    </div>`;
+  }
+
   function foyerCardHtml() {
     const v = combineVerdict(state.probe, state.quota);
     const line = !state.probe ? "Analyse en cours…"
@@ -380,6 +401,7 @@
     refresh,
     refreshIfAdmin,
     openDetailSheet,
+    homeCardHtml,
     foyerCardHtml,
     bannerHtml,
     isAdmin,
