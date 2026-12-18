@@ -1,6 +1,10 @@
 /* ---------- accounts and cloud (Supabase): shared recipe book, private space per member, admin ---------- */
 const SB_URL="https://cluqleqbbidozpioekog.supabase.co",SB_KEY="sb_publishable_aqFMnHwdC6XpnuR3kQJqZQ_AJfMwJyS";
 const SHARED_F=["name","cat","cats","time","serves","ing","steps","image","tags","source"],PRIV_F=["fav","ratings","photo","pick","noAuto","autoIdx","noPh","viewServ","autoPick","modes"];
+/* Colonnes de recipes_with_author réellement consommées par applyRecipeRow / mergeRecipeShared.
+   Liste = vue entière aujourd'hui (pas de réduction de payload vs *) ; explicite pour bloquer
+   d'éventuelles colonnes lourdes ajoutées plus tard à la vue. */
+const RECIPE_PULL_COLS="id,legacy_id,author_id,author_pseudo,name,cat,cats,time,serves,ing,steps,image,photo_path,tags,source,created_at,updated_at";
 let cloud={sb:null,user:null,profile:null,admin:false,busy:false,members:null,msg:"",syncErr:"",initErr:""},acctMode="login",cloudT=null;
 let sheetBack=[], sheetPrev=new Set();
 function clearSheetBack(){sheetBack=[];}
@@ -536,17 +540,35 @@ const pageVisible=()=>{try{if(window.frameElement&&window.parent&&window.parent.
 // every 15 s a light look at the date of the shared carnet; the whole sync only when it changed (and every minute anyway)
 let stateSeen="",peekN=0;
 const sameStamp=(a,b)=>!!a&&!!b&&(a===b||Date.parse(a)===Date.parse(b));
+/* Ne met PAS à jour stateSeen : sinon un peek « changé » suivi d'un cloudSync en échec
+   ferait croire que l'état distant est déjà intégré et bloquerait les retries jusqu'au floor 3 min. */
 async function cloudPeek(){try{const{data}=await cloud.sb.from("user_state").select("updated_at").eq("user_id",stateUid()).maybeSingle();
-  const u=(data&&data.updated_at)||"";if(u&&sameStamp(u,stateSeen))return false;stateSeen=u;return true;}catch(e){return true;}}
+  const u=(data&&data.updated_at)||"";if(!u)return true;if(sameStamp(u,stateSeen))return false;return true;}catch(e){return true;}}
 /* Économie de données : la synchronisation complète (menu ≈ 83 Ko + liste des recettes) ne part plus toutes les 10 s.
-   Elle part si le serveur a changé (coup d'œil léger), s'il reste des changements locaux à envoyer, ou au plus tard toutes les 3 minutes. */
-let cmLastFullSync=0;
-setInterval(async()=>{if(!pageVisible()||!cloudOn()||!cloud.owner||cloud.busy||bgIdle())return;
-  const changed=await cloudPeek();
-  if(changed||LS.get("cm_cloud_dirty",false)||Date.now()-cmLastFullSync>=18e4)cloudSync();},5e3);
+   Elle part si le serveur a changé (coup d'œil léger), s'il reste des changements locaux à envoyer, ou au plus tard toutes les 3 minutes.
+   cloudPollTick : entrée unique pour les timers (Carnet + Maisonnée) — peek d'abord, pas de sync concurrente. */
+let cmLastFullSync=0, cloudPollInflight=null;
+/* fromParent=true : tick demandé par Maisonnée (repas.js) — ne pas appliquer bgIdle,
+   sinon Accueil/Courses ne se rafraîchiraient plus quand Repas n'est pas l'écran actif. */
+async function cloudPollTick(fromParent){
+  if(!pageVisible()||!cloudOn()||!cloud.owner)return;
+  if(!fromParent&&bgIdle())return;
+  if(cloud.busy||cm96Syncing)return;
+  if(cloudPollInflight)return cloudPollInflight;
+  cloudPollInflight=(async()=>{
+    try{
+      const changed=await cloudPeek();
+      if(changed||LS.get("cm_cloud_dirty",false)||Date.now()-cmLastFullSync>=18e4)await cloudSync();
+    }catch(e){/* reprise : peek inchangé + prochain tick / Realtime / cloudSoon */}
+    finally{cloudPollInflight=null;}
+  })();
+  return cloudPollInflight;
+}
+setInterval(()=>{cloudPollTick(false);},5e3);
 async function cloudPull(){const sb=cloud.sb,uid=cloud.user.id;
   // 1. the carnet (menus, courses, cave, favourites…): shared by the household, merged with what changed here
   const{data:st}=await sb.from("user_state").select("menu,updated_at,menu_rev").eq("user_id",stateUid()).maybeSingle();
+  if(st&&st.updated_at)stateSeen=st.updated_at;
   if(st&&st.menu&&st.menu.menu){
     const env=Object.assign({},st.menu,{at:Number(st.menu.at)||0,serverStamp:st.updated_at||""});
     applyRemoteState(env);
@@ -555,7 +577,7 @@ async function cloudPull(){const sb=cloud.sb,uid=cloud.user.id;
   // 2. the common book (only what changed since last time)
   if(!LS.get("cm_photo_unique",false)){LS.set("cm_cloud_since","1970-01-01T00:00:00Z");LS.set("cm_photo_unique",true);}
   const since=LS.get("cm_cloud_since","1970-01-01T00:00:00Z");let rows=[],from=0;
-  for(;;){const{data,error}=await sb.from("recipes_with_author").select("*").gt("updated_at",since).order("updated_at").range(from,from+999);if(error)throw error;rows=rows.concat(data||[]);if(!data||data.length<1000)break;from+=1000;}
+  for(;;){const{data,error}=await sb.from("recipes_with_author").select(RECIPE_PULL_COLS).gt("updated_at",since).order("updated_at").range(from,from+999);if(error)throw error;rows=rows.concat(data||[]);if(!data||data.length<1000)break;from+=1000;}
   const H=LS.get("cm_cloudhash",{});let added=0;
   const applyRecipeRow=x=>{
     const id=x.legacy_id||("c-"+x.id),old=recipes[id],sh={};SHARED_F.forEach(k=>{if(x[k]!==null&&x[k]!==undefined)sh[k]=x[k];});
@@ -618,7 +640,6 @@ async function cloudSync(manual){
   if(cmDemoRepas())return;
   if(!cloudOn())return;
   if(cm96Flight) return cm96Flight;
-  cmLastFullSync=Date.now();
   const before=cm96Lines(), m=$("#ac-sync");
   const pullOnly=cmDiagSuspended();
   cloud.syncErr="";
@@ -635,6 +656,7 @@ async function cloudSync(manual){
     }
     n=await cloudPull();
     if(!pullOnly)await cloudPush();
+    cmLastFullSync=Date.now();
     render();LS.set("cm_cloud_at",Date.now());cloud.msg="";cloud.syncErr="";if(m)m.textContent="✓ À jour · "+new Date().toLocaleTimeString("fr-FR");if(n&&!manual&&!pullOnly)toast(`🆕 ${n} recette${n>1?"s":""} de la base commune`);if(!pullOnly)cm96Diff(before);}
     catch(e){cloud.syncErr=(e&&e.message)||"réseau ?";if(m)m.textContent="Synchro impossible pour l'instant : "+cloud.syncErr;throw e;}
     finally{cm96Flight=null;}

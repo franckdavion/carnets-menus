@@ -527,8 +527,10 @@ setInterval(() => {
   if (typeof refreshCarnetPlan === "function") refreshCarnetPlan();
   if (CK.ready) {
     try {
+      /* Peek d'abord (cloudPollTick) : évite recipes_with_author toutes les 5 s quand rien n'a changé.
+         cloudSync immédiat conservé pour visibility / edits (carnetRefresh, cloudSoon). */
       if (typeof cmDiagOutboundSuspended === "function" && cmDiagOutboundSuspended()) cev("(async()=>{if(typeof cloudPull==='function')await cloudPull();})()");
-      else cev("typeof cloudSync==='function'&&cloudSync()");
+      else cev("typeof cloudPollTick==='function'?cloudPollTick(true):(typeof cloudSync==='function'&&cloudSync())");
     } catch (_) {}
   }
 }, 5000);
