@@ -8,7 +8,8 @@ const STATIC = new Set([
   "http://127.0.0.1:8000",
   "http://localhost:8000",
   "https://carnets-menus.vercel.app",
-  "https://carnets-menus-franckdavion.vercel.app"
+  "https://carnets-menus-franckdavion.vercel.app",
+  "https://franckdavion.github.io"
 ]);
 
 export function originOk(origin: string) {
@@ -18,6 +19,7 @@ export function originOk(origin: string) {
     const h = new URL(origin).hostname.toLowerCase();
     return h === "carnets-menus.vercel.app"
       || h === "carnets-menus-franckdavion.vercel.app"
+      || h === "franckdavion.github.io"
       || /^carnets-menus-[a-z0-9]+-franckdavion\.vercel\.app$/.test(h);
   } catch {
     return false;

@@ -4158,6 +4158,8 @@ document.addEventListener("click", async e => {
       break;
     }
       if (typeof mzModuleEnabled === "function" && !mzModuleEnabled(v)) break;
+      if (v === "cloudfoyer" && (typeof mzCloudFoyer === "undefined" || !mzCloudFoyer.isAdmin())) break;
+      if (v === "cloudfoyer" && typeof mzCloudFoyer !== "undefined" && mzCloudFoyer.refresh) void mzCloudFoyer.refresh();
       if (v === "presences" && typeof PR !== "undefined") { const d = today(); PR.y = +d.slice(0,4); PR.m = +d.slice(5,7); PR.wk = mondayOf(d); PR.tab = "cal"; prScrollState = null; }
       document.documentElement.classList.remove("mz-scrolling");
       if (v === "home" && typeof window.mzResetHomePaint === "function") window.mzResetHomePaint();

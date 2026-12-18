@@ -34,3 +34,27 @@
 .mz-cf-card .btn { margin-top: 10px; }
 .mz-cf-egress { margin-bottom: 12px; }
 .mn-house-grid .mn-house-item-cloud { grid-column: 1 / -1; }
+
+/* Écran plein page (Explorer → Cloud du foyer) : fond opaque, pas de transparence sur la page du dessous */
+main.view-cloudfoyer {
+  background: var(--bg, #0f1c34);
+  min-height: calc(var(--maison-vh, 100dvh) - 52px);
+  position: relative;
+  isolation: isolate;
+}
+main.view-cloudfoyer::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--bg, #0f1c34);
+  pointer-events: none;
+}
+.mz-cf-page {
+  margin-top: 8px;
+  padding: 4px 0 8px;
+}
+.mz-cf-actions { margin-top: 16px; }
+.mz-cf-egress-details { margin: 0 0 12px; padding: 0 2px; }
+.mz-cf-egress-details summary { cursor: pointer; list-style: none; }
+.mz-cf-egress-details summary::-webkit-details-marker { display: none; }

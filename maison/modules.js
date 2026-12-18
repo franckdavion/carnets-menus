@@ -52,8 +52,32 @@ const MODS = [
   { k: "edt", t: "Emploi du temps", g: "Organisation", sub() { const now = nowSlots(); return now.length ? `${(member(now[0].member_id) || {}).name || ""} : ${now[0].title}` : S.sched.length ? "La semaine de chacun" : "Plannings de chacun"; } },
   { k: "carte", t: "Localisation", g: "Organisation", sub() { const n = S.locs.length; return n ? plural(n, "position partagée", "positions partagées") : "Où sont-ils ?"; } },
   { k: "fidelite", t: "Cartes de fidélité", g: "Organisation", sub() { const n = window.maisonneeCartesCount?.() || 0; const fam = window.maisonneeCartesFamily?.(); if (!n) return fam ? "Cartes du foyer" : "Ajouter une carte"; return plural(n, "carte enregistrée", "cartes enregistrées") + (fam ? " · foyer" : ""); } },
-  { k: "animaux", t: "Mes animaux", g: "Organisation", sub() { const n = window.maisonneeAnimauxCount?.() || 0; return n ? plural(n, "animal du foyer", "animaux du foyer") : "Fiches et médailles du foyer"; } }
+  { k: "animaux", t: "Mes animaux", g: "Organisation", sub() { const n = window.maisonneeAnimauxCount?.() || 0; return n ? plural(n, "animal du foyer", "animaux du foyer") : "Fiches et médailles du foyer"; } },
+  { k: "cloudfoyer", t: "Cloud du foyer", g: "Administration", adminOnly: true, sub() {
+    const cf = typeof window.mzCloudFoyer !== "undefined" ? window.mzCloudFoyer : null;
+    if (!cf || !cf.isAdmin()) return "Administrateurs du Carnet";
+    const st = cf.getState();
+    const p = st.probe;
+    const q = st.quota;
+    if (!p) return "Analyse du serveur…";
+    if (!p.ok) return "Serveur injoignable";
+    if (q && !q.error && q.overall === "over") return "Quota Free dépassé";
+    if (q && !q.error && q.overall === "warn") return "Quota à surveiller";
+    if (q && !q.error && q.overall === "ok") return "Plan Free OK · " + p.ms + " ms";
+    return "Joignable · " + p.ms + " ms";
+  } }
 ];
+function modExploreVisible(m) {
+  if (m.adminOnly) {
+    try {
+      return typeof window.mzCloudFoyer !== "undefined" && window.mzCloudFoyer.isAdmin();
+    } catch (_) {
+      return false;
+    }
+  }
+  if (typeof mzModuleEnabled === "function" && !mzModuleEnabled(m.k)) return false;
+  return true;
+}
 const modOf = k => MODS.find(m => m.k === k);
 const homePins = () => {
   let pins;
@@ -75,6 +99,7 @@ const homePins = () => {
     if (window.maisonHomeStore && window.maisonHomeStore.sortKeys) pins = window.maisonHomeStore.sortKeys(pins);
   } catch (_) {}
   if (typeof mzModuleEnabled === "function") pins = pins.filter(mzModuleEnabled);
+  pins = pins.filter(k => k !== "cloudfoyer");
   return pins;
 };
 let exploreEdit = false;
@@ -3559,16 +3584,34 @@ VIEWS.home = function () {
 VIEWS.today = VIEWS.home;
 VIEWS.explore = function () {
   const pins = homePins();
-  const ton = k => k === "agenda" ? "cal" : k === "recettes" ? "recette" : k;
-  const sec = g => `<p class="group-h">${g}</p><div class="mn-house-grid">${MODS.filter(m => m.g === g).map(m => {
-    const on = pins.includes(m.k);
-    return `<button type="button" class="mn-card mn-card-${ton(m.k)}" data-act="${exploreEdit ? "pin" : "go"}" data-v="${m.k}" ${exploreEdit ? `aria-pressed="${on}"` : ""}>
-      <span class="mn-card-h"><img src="assets/modules3d/${m.k}.svg" alt="" width="46" height="46"><span>${esc(m.t)}</span>${exploreEdit ? `<i class="pin-mark">${on ? I.tick : I.plus}</i>` : `<span class="mn-chev" aria-hidden="true">›</span>`}</span>
+  const ton = k => k === "agenda" ? "cal" : k === "recettes" ? "recette" : k === "cloudfoyer" ? "domotique" : k;
+  const sec = g => {
+    const mods = MODS.filter(m => m.g === g && modExploreVisible(m));
+    if (!mods.length) return "";
+    return `<p class="group-h">${g}</p><div class="mn-house-grid">${mods.map(m => {
+      const on = pins.includes(m.k);
+      const pinable = !m.adminOnly;
+      const act = exploreEdit && pinable ? "pin" : "go";
+      return `<button type="button" class="mn-card mn-card-${ton(m.k)}" data-act="${act}" data-v="${m.k}" ${exploreEdit && pinable ? `aria-pressed="${on}"` : ""}>
+      <span class="mn-card-h"><img src="assets/modules3d/${m.k}.svg" alt="" width="46" height="46"><span>${esc(m.t)}</span>${exploreEdit && pinable ? `<i class="pin-mark">${on ? I.tick : I.plus}</i>` : `<span class="mn-chev" aria-hidden="true">›</span>`}</span>
       <strong>${esc(m.sub())}</strong></button>`;
-  }).join("")}</div>`;
+    }).join("")}</div>`;
+  };
+  const adminSec = sec("Administration");
   return `<p class="muted" style="margin-top:4px">${exploreEdit ? "Touchez un module pour l'afficher ou le retirer de votre accueil." : "Tous les modules du foyer."}</p>
-    ${sec("Essentiels")}${sec("Organisation")}
+    ${sec("Essentiels")}${sec("Organisation")}${adminSec}
     <div class="btns"><button class="btn ${exploreEdit ? "primary" : ""}" data-act="exploreEdit">${exploreEdit ? "Terminé" : "Personnaliser mon accueil"}</button></div>`;
+};
+
+VIEWS.cloudfoyer = function () {
+  const cf = typeof window.mzCloudFoyer !== "undefined" ? window.mzCloudFoyer : null;
+  if (!cf || !cf.isAdmin()) {
+    return `<div class="empty"><strong>Réservé aux administrateurs</strong><p class="muted small" style="margin-top:8px">Seuls les comptes Carnet avec le rôle administrateur peuvent consulter l’état du serveur partagé.</p></div>`;
+  }
+  const st = cf.getState();
+  if (!st.probe && !st.busy) void cf.refresh();
+  if (!st.probe) return `<p class="muted" style="margin-top:12px">Analyse du cloud en cours…</p>`;
+  return `<h1 class="day">Cloud du foyer</h1><p class="muted small">Serveur partagé · Carnet de menus &amp; Maisonnée</p>${cf.pageHtml()}`;
 };
 
 /* ---------- calendar: month grid + days ---------- */
@@ -3884,7 +3927,7 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("[data-act]"); if (!b) return;
   const v = b.dataset.v;
   switch (b.dataset.act) {
-    case "pin": { const p = homePins(), i = p.indexOf(v); if (i >= 0) p.splice(i, 1); else p.push(v); LS.set("mz_home", MODS.map(m => m.k).filter(k => p.includes(k))); window.maisonneeModuleGrid?.setVisible(v, p.includes(v)); render(); break; }
+    case "pin": { if (v === "cloudfoyer") break; const p = homePins(), i = p.indexOf(v); if (i >= 0) p.splice(i, 1); else p.push(v); LS.set("mz_home", MODS.map(m => m.k).filter(k => p.includes(k))); window.maisonneeModuleGrid?.setVisible(v, p.includes(v)); render(); break; }
     case "exploreEdit": exploreEdit = !exploreEdit; render(); break;
     case "quickAdd": quickAdd(); break;
     case "mzNewRecipe":
@@ -4819,10 +4862,7 @@ VIEWS.foyer = function () {
   const inHh = new Set(S.members.map(m => m.user_id).filter(Boolean));
   const list = [...ADM.list].sort((a, b) => (a.status === "pending" ? 0 : 1) - (b.status === "pending" ? 0 : 1) || String(a.pseudo).localeCompare(String(b.pseudo)));
   const waiting = list.filter(m => m.status === "pending").length;
-  const cloud = typeof window.mzCloudFoyer !== "undefined" && window.mzCloudFoyer.foyerCardHtml
-    ? `<h2>Cloud du foyer</h2>${window.mzCloudFoyer.foyerCardHtml()}`
-    : "";
-  return base + cloud + `<h2>Comptes du Carnet de menus</h2>
+  return base + `<h2>Comptes du Carnet de menus</h2>
     <p class="muted small" style="margin-top:-4px">Tous les comptes du Carnet, famille ou amis. « Valider » donne accès au livre de recettes commun ; seuls les membres de ce foyer partagent votre carnet, vos menus et Maisonnée.</p>
     ${waiting ? `<div class="card warn" style="margin-bottom:10px"><strong>${waiting} compte${waiting > 1 ? "s" : ""} en attente de validation</strong></div>` : ""}
     <div class="list">${list.map(m => `<div class="row"><span class="main"><span class="t">${esc(m.pseudo)}${m.role === "admin" ? " 👑" : ""}${inHh.has(m.id) ? ` <span class="muted small">· ${esc(S.hh.name)}</span>` : ""}</span>

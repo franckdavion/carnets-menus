@@ -12,7 +12,6 @@
     "Agenda Google": "agenda", "Tâches dans Google Agenda": "agenda",
     "Réglages": "notif",
     "Espace de stockage": "stock", "Mémoire sur ce téléphone": "stock",
-    "Cloud du foyer": "admin",
     "Comptes du Carnet de menus": "admin",
     "Compte": "compte"
   };

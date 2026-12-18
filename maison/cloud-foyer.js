@@ -207,7 +207,8 @@
     if (!quota || quota.error) {
       const msg = quota?.error === "non_connecte" ? "Connectez-vous pour lire les quotas."
         : quota?.error === "refuse" ? "Réservé aux administrateurs du Carnet."
-          : "Quotas indisponibles.";
+          : quota?.error === "reseau" ? "Mesure impossible (réseau). Réessayez avec Actualiser."
+            : "Mesure des quotas momentanément indisponible. Les indicateurs de latence restent affichés.";
       return `<p class="muted small">${esc(msg)}</p>`;
     }
     const q = quota.quotas;
@@ -226,7 +227,7 @@
       ${quotaBar("Crons (mois)", cronUsed, cronLimit, cronLevel,
         cronUsed.toLocaleString("fr-FR") + " / " + cronLimit.toLocaleString("fr-FR"))}
       ${quotaBar("Bande passante", null, q.egress.limit_bytes, "unknown",
-        "— / " + fmtGo(q.egress.limit_bytes))}
+        "Non mesurée ici · plafond " + fmtGo(q.egress.limit_bytes) + " / mois")}
     </div>`;
   }
 
@@ -251,15 +252,11 @@
 
   function egressReminderHtml() {
     if (!egressDue()) return "";
-    const url = "https://supabase.com/dashboard/project/cluqleqbbidozpioekog/settings/billing/usage";
-    return `<div class="card warn mz-cf-egress" role="status">
-      <strong>Bande passante (mensuel)</strong>
-      <p class="muted small" style="margin:6px 0 10px">Non mesurable dans l’app. Vérifiez une fois par mois sur Supabase (Usage) pour éviter une surprise.</p>
-      <div class="btns inline" style="flex-wrap:wrap;gap:8px">
-        <a class="btn" href="${url}" target="_blank" rel="noopener">Ouvrir Usage Supabase</a>
-        <button type="button" class="btn primary" data-act="mzEgressAck">C’est fait ce mois-ci</button>
-      </div>
-    </div>`;
+    return `<details class="mz-cf-egress-details">
+      <summary class="small muted">Bande passante sortante (optionnel)</summary>
+      <p class="muted small" style="margin:8px 0">Ce poste n’est pas mesurable depuis l’app. Si vous surveillez le plan Free, consultez l’onglet Usage du projet Supabase environ une fois par mois.</p>
+      <button type="button" class="btn ghost small" data-act="mzEgressAck">Noter pour ce mois-ci</button>
+    </details>`;
   }
 
   function detailSheetHtml() {
@@ -284,51 +281,18 @@
   }
 
   function homeCardHtml() {
-    if (!isAdmin()) return "";
-    const v = combineVerdict(state.probe, state.quota);
-    const line = !state.probe ? "Vérification en cours…"
-      : v.cls === "bad" ? "Problème cloud"
-        : v.cls === "warn" ? "À surveiller"
-          : (state.quota && !state.quota.error && state.quota.overall === "ok") ? "Free OK · " + state.probe.ms + " ms"
-            : "Joignable · " + state.probe.ms + " ms";
-    return `<div class="mn-house-item mn-house-item-cloud" data-module="cloud">
-      <button type="button" class="mn-card mn-card-domotique mz-cf-home-card" data-act="mzCloudFoyerOpen">
-        <span class="mn-card-h">
-          <img src="assets/modules3d/domotique.svg" alt="" width="46" height="46">
-          <span>Cloud du foyer</span>
-          <span class="mn-chev" aria-hidden="true">›</span>
-        </span>
-        <strong>${esc(line)}</strong>
-        <small>Serveur partagé · Carnet &amp; Maisonnée</small>
-      </button>
-    </div>`;
+    return "";
+  }
+
+  function pageHtml() {
+    return `<div class="mz-cf-page">${detailSheetHtml()}<div class="btns mz-cf-actions"><button type="button" class="btn primary block" data-act="mzCloudFoyerRefresh">Actualiser</button></div></div>`;
   }
 
   function foyerCardHtml() {
-    const v = combineVerdict(state.probe, state.quota);
-    const line = !state.probe ? "Analyse en cours…"
-      : v.cls === "bad" ? "Action requise"
-        : v.cls === "warn" ? "À surveiller"
-          : "Plan Free OK";
-    return `<p class="muted small" style="margin-top:-4px">État du serveur partagé (Carnet &amp; Maisonnée).</p>
-      <div class="card mz-cf-card">
-        <p><strong>${esc(line)}</strong>${state.probe ? ` · ${state.probe.ms} ms` : ""}</p>
-        <button type="button" class="btn primary" data-act="mzCloudFoyerOpen">Voir le détail</button>
-      </div>`;
+    return "";
   }
 
   function bannerHtml() {
-    if (!isAdmin() || mode !== "cloud") return "";
-    const v = combineVerdict(state.probe, state.quota);
-    if (v.cls === "bad") {
-      return `<div class="card warn" role="status"><strong>Cloud du foyer</strong> · ${esc(v.title)} · <button type="button" class="btn ghost small" data-act="mzCloudFoyerOpen">Détail</button></div>`;
-    }
-    if (v.cls === "warn") {
-      return `<div class="card warn" role="status"><strong>Cloud du foyer</strong> · ${esc(v.title)} · <button type="button" class="btn ghost small" data-act="mzCloudFoyerOpen">Détail</button></div>`;
-    }
-    if (egressDue()) {
-      return `<div class="card warn" role="status"><strong>Bande passante</strong> · Contrôle mensuel Supabase conseillé · <button type="button" class="btn ghost small" data-act="mzCloudFoyerOpen">Cloud du foyer</button></div>`;
-    }
     return "";
   }
 
@@ -347,9 +311,7 @@
       state.busy = false;
     }
     if (typeof view !== "undefined" && view === "foyer" && typeof softRender === "function") softRender();
-    if (typeof view !== "undefined" && view === "home" && typeof window.maisonneeHomePaint === "function") {
-      window.maisonneeHomePaint();
-    }
+    if (typeof view !== "undefined" && view === "cloudfoyer" && typeof render === "function") render();
     return state;
   }
 
@@ -362,10 +324,20 @@
     return refresh();
   }
 
+  function openCloudView() {
+    if (typeof closeSheet === "function") closeSheet();
+    const sheet = typeof $ === "function" ? $("#sheet") : null;
+    if (sheet && sheet.open) try { sheet.close(); } catch (_) {}
+    if (typeof view === "undefined" || typeof render !== "function") return;
+    view = "cloudfoyer";
+    if (typeof LS !== "undefined") LS.set("mz_view", "cloudfoyer");
+    document.documentElement.classList.remove("mz-scrolling");
+    render();
+    window.scrollTo(0, 0);
+  }
+
   function openDetailSheet() {
-    if (typeof window.openSheet !== "function") return;
-    const body = detailSheetHtml() + `<div class="sheet-sticky btns"><button type="button" class="btn primary block" data-act="mzCloudFoyerRefresh">Actualiser</button></div>`;
-    window.openSheet("Cloud du foyer", body, { snapTop: true });
+    openCloudView();
   }
 
   document.addEventListener("click", e => {
@@ -374,22 +346,22 @@
     if (b.dataset.act === "mzEgressAck") {
       e.preventDefault();
       ackEgress();
-      if (b.closest("#sheetIn")) openDetailSheet();
+      if (typeof view !== "undefined" && view === "cloudfoyer" && typeof render === "function") render();
       return;
     }
     if (b.dataset.act === "mzCloudFoyerRefresh") {
       e.preventDefault();
       b.disabled = true;
       refresh().then(() => {
-        openDetailSheet();
+        if (typeof view !== "undefined" && view === "cloudfoyer" && typeof render === "function") render();
         b.disabled = false;
       });
       return;
     }
     if (b.dataset.act === "mzCloudFoyerOpen") {
       e.preventDefault();
-      if (!state.probe) refresh().then(openDetailSheet);
-      else openDetailSheet();
+      if (!state.probe) refresh().then(openCloudView);
+      else openCloudView();
     }
   });
 
@@ -400,7 +372,9 @@
   window.mzCloudFoyer = {
     refresh,
     refreshIfAdmin,
+    openCloudView,
     openDetailSheet,
+    pageHtml,
     homeCardHtml,
     foyerCardHtml,
     bannerHtml,
