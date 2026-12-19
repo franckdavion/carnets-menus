@@ -2184,34 +2184,176 @@ document.addEventListener("click", async e => {
   }
   if (msg) toast(msg, null, null, null, "courses");
 });
-/* Ajout d'un article saisi : il apparaît tout de suite, la saisie reste prête pour le suivant. */
-async function cxAddArticle(t) {
-  const field = () => document.getElementById("cxIn");
-  const n = cxNk(t);
-  const overlay = cxOverlayShop();
-  if (overlay.some(r => r && cxNk(r.name) === n && !String(r.source || "").startsWith("carnet:") && !String(r.source || "").startsWith("menu:"))) {
-    cxSay("« " + t + " » est déjà dans la liste.");
+/** Article manuel présent dans l'overlay cloud (hors lignes repas Carnet/menu). */
+function cxManualInOverlay(name) {
+  const n = cxNk(name);
+  return cxOverlayShop().some(r => r && cxNk(r.name) === n && !String(r.source || "").startsWith("carnet:") && !String(r.source || "").startsWith("menu:"));
+}
+function cxManualShopKey(name) {
+  return typeof cmShopKey === "function" ? cmShopKey({ name, source: "x" }) : ("x:" + cxNk(name));
+}
+/** Ligne manuelle confirmée sur le snapshot serveur (ledger / S._shopServer), pas seule l'intention overlay. */
+function cxManualConfirmedOnServer(name) {
+  const key = cxManualShopKey(name);
+  if (!key) return false;
+  const ledger = typeof cmShopServerList === "function" ? (cmShopServerList() || []) : [];
+  if (ledger.some(r => r && r.id && typeof cmShopKey === "function" && cmShopKey(r) === key)) return true;
+  const srv = (typeof S !== "undefined" && Array.isArray(S._shopServer)) ? S._shopServer : [];
+  return srv.some(r => r && r.id && typeof cmShopKey === "function" && cmShopKey(r) === key);
+}
+/** Intentions shop / cloud pas encore entièrement flushées (≠ succès confirmé). */
+function cxShopSyncPending() {
+  return (typeof cmHasShopUnsent === "function" && cmHasShopUnsent())
+    || (typeof cmHasShopPending === "function" && cmHasShopPending())
+    || (typeof mzShopCloudPending === "function" && mzShopCloudPending());
+}
+function cxNetworkOffline() {
+  try { return typeof navigator !== "undefined" && navigator.onLine === false; } catch (_) { return false; }
+}
+/**
+ * État d'affichage après add() : confirmed | pending | absent | fail
+ * (tests Node : copier cette fonction dans courses-m61-logic.test.mjs)
+ */
+function cxAddOutcomeState(name, added) {
+  if (!added || added.ok !== true) return "fail";
+  if (cxNetworkOffline() || cxShopSyncPending()) return "pending";
+  if (cxManualConfirmedOnServer(name)) {
+    return cxManualInOverlay(name) ? "confirmed" : "absent";
+  }
+  return cxManualInOverlay(name) ? "pending" : "absent";
+}
+function cxSetAddFormDisabled(disabled) {
+  const form = document.querySelector("form[data-form=cxAdd]");
+  if (!form) return;
+  const btn = form.querySelector('button[type="submit"]');
+  const inp = form.querySelector("#cxIn");
+  if (btn) btn.disabled = !!disabled;
+  if (inp) inp.disabled = !!disabled;
+  form.querySelectorAll('[data-act="cxSug"]').forEach(b => { b.disabled = !!disabled; });
+}
+let cxAddArticleBusy = false;
+/** Relecture ciblée shopping_items (mzPollShopAdds) + sync Carnet ; pas de loadCloud complet. */
+async function cxRealignListAfterAdd() {
+  const result = { shopPull: null, carnet: null, messages: [] };
+  if (typeof mzRefreshShopOverlay === "function") mzRefreshShopOverlay();
+  if (typeof mode !== "undefined" && mode === "cloud" && typeof S !== "undefined" && S.hh) {
+    if (cxNetworkOffline()) {
+      result.shopPull = { ok: false, code: "offline" };
+      result.messages.push("Hors ligne : l'article sera synchronisé à la reconnexion.");
+    } else if (typeof mzPollShopAdds === "function") {
+      try {
+        await mzPollShopAdds();
+        result.shopPull = { ok: true };
+      } catch (e) {
+        console.warn("Courses m6.1 : relecture shopping_items", e);
+        result.shopPull = { ok: false, code: "network", message: (e && e.message) || "lecture impossible" };
+        result.messages.push("Impossible de relire la liste sur le serveur. Touchez ↻ Réessayer la synchronisation.");
+      }
+    } else {
+      result.shopPull = { ok: false, code: "unavailable" };
+      result.messages.push("Relecture serveur indisponible sur cet appareil — réessayez dans un instant.");
+    }
+  }
+  if (typeof mzCarnetRetryShopSync === "function" && !cxNetworkOffline()) {
+    try {
+      await mzCarnetRetryShopSync();
+      result.carnet = { ok: true };
+    } catch (e) {
+      console.warn("Courses m6.1 : synchronisation Carnet", e);
+      result.carnet = { ok: false, code: "carnet" };
+      result.messages.push("La liste des repas n'a pas fini de se synchroniser (les ingrédients peuvent être incomplets).");
+    }
+  }
+  if (typeof mzRefreshShopOverlay === "function") mzRefreshShopOverlay();
+  return result;
+}
+function cxAnnounceAddOutcome(name, aisle, state, realign) {
+  const extra = (realign && realign.messages && realign.messages[0]) || "";
+  if (state === "confirmed") {
+    const msg = "✓ « " + name + " » enregistré sur le foyer · " + aisle;
+    cxSay(msg);
+    toast(msg, null, null, null, "courses");
     return;
   }
-  let st;
+  if (state === "pending") {
+    const msg = "« " + name + " » en attente de synchronisation — pas encore confirmé sur le serveur.";
+    cxSay(msg);
+    toast(msg, null, null, null, "courses");
+    return;
+  }
+  if (state === "absent") {
+    const msg = "« " + name + " » non visible après vérification — touchez ↻ Réessayer la synchronisation."
+      + (extra ? " " + extra : "");
+    cxSay(msg);
+    toast(msg, null, null, null, "courses");
+    return;
+  }
+}
+/* m6.1 : anti double-clic, relecture ciblée, erreurs explicites, « enregistré » = serveur confirmé. */
+async function cxAddArticle(t) {
+  if (cxAddArticleBusy) {
+    toast("Ajout déjà en cours…", null, null, null, "courses");
+    return;
+  }
+  cxAddArticleBusy = true;
+  cxSetAddFormDisabled(true);
   try {
-    st = cj(`(()=>{const v=${JSON.stringify(t)},n=(typeof norm==="function"?norm(v):v.trim().toLowerCase());try{if(shopping().some(i=>i&&i.n&&(typeof norm==="function"?norm(i.n):i.n.trim().toLowerCase())===n))return "meal";}catch(e){}return ""})()`);
-  } catch (_) { st = ""; }
-  if (st === "meal") { cxSay("« " + t + " » est déjà calculé depuis un repas (ingrédient)."); return; }
-  if (typeof add !== "function") { toast("Connexion requise pour ajouter un article."); return; }
-  cxTouched.set("x:" + cxNk(t), Date.now() + 8e3);
-  cxResetShopExtra(t);
-  const payload = typeof catShopPayload === "function" ? catShopPayload(t) : { name: t, qty: "", unit: "", done: false, aisle: cxGuess(t), source: "x" };
-  const pendingAdd = add("shop", payload);
-  const i = field(); if (i) i.value = "";
-  render();
-  const again = field(); if (again) again.focus({ preventScroll: true });
-  cxSuggest("");
-  const added = await pendingAdd;
-  if (added && added.ok === true) cxSay("✓ « " + t + " » ajouté · " + payload.aisle);
-  else {
-    const back = field(); if (back && !back.value) back.value = t;
-    toast((added && added.message) || "« " + t + " » n'a pas été ajouté.");
+    const field = () => document.getElementById("cxIn");
+    if (cxManualInOverlay(t)) {
+      const msg = "« " + t + " » est déjà dans la liste (article saisi à la main) — le compteur ne change pas.";
+      cxSay(msg);
+      toast(msg, null, null, null, "courses");
+      return;
+    }
+    let st;
+    try {
+      st = cj(`(()=>{const v=${JSON.stringify(t)},n=(typeof norm==="function"?norm(v):v.trim().toLowerCase());try{if(shopping().some(i=>i&&i.n&&(typeof norm==="function"?norm(i.n):i.n.trim().toLowerCase())===n))return "meal";}catch(e){}return ""})()`);
+    } catch (_) { st = ""; }
+    if (st === "meal") {
+      const msg = "« " + t + " » est déjà sur la liste via un repas en courses — pas de doublon ajouté.";
+      cxSay(msg);
+      toast(msg, null, null, null, "courses");
+      return;
+    }
+    if (typeof add !== "function") {
+      toast("Connexion requise pour ajouter un article.", null, null, null, "courses");
+      return;
+    }
+    cxTouched.set("x:" + cxNk(t), Date.now() + 8e3);
+    cxResetShopExtra(t);
+    const payload = typeof catShopPayload === "function" ? catShopPayload(t) : { name: t, qty: "", unit: "", done: false, aisle: cxGuess(t), source: "x" };
+    const pendingAdd = add("shop", payload);
+    const i = field(); if (i) i.value = "";
+    render();
+    const again = field(); if (again) again.focus({ preventScroll: true });
+    cxSuggest("");
+    const added = await pendingAdd;
+    if (!added || added.ok !== true) {
+      const back = field(); if (back && !back.value) back.value = t;
+      const errMsg = (added && added.message)
+        || (added === null ? "Connexion ou cloud requis pour ajouter un article." : "« " + t + " » n'a pas été ajouté — vérifiez la connexion ou réessayez.");
+      cxSay(errMsg);
+      toast(errMsg, null, null, null, "courses");
+      if (typeof softRender === "function") softRender();
+      else render();
+      return;
+    }
+    const realign = await cxRealignListAfterAdd();
+    let outcome = cxAddOutcomeState(t, added);
+    if (realign.shopPull && realign.shopPull.ok === false && outcome === "confirmed") outcome = "pending";
+    cxAnnounceAddOutcome(t, payload.aisle, outcome, realign);
+    if (typeof softRender === "function") softRender();
+    else render();
+  } catch (e) {
+    console.warn("Courses m6.1 : cxAddArticle", e);
+    toast("Ajout interrompu — réessayez.", null, null, null, "courses");
+    const back = document.getElementById("cxIn");
+    if (back && t && !back.value) back.value = t;
+    if (typeof softRender === "function") softRender();
+    else render();
+  } finally {
+    cxAddArticleBusy = false;
+    cxSetAddFormDisabled(false);
   }
 }
 let cxSayT = null, cxSayText = "";
