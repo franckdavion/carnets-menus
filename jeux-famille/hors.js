@@ -12,7 +12,16 @@
   const ST = (() => { try { return JSON.parse(localStorage.getItem("kf_hors") || "{}"); } catch (e) { return {}; } })();
   ST.niv = ST.niv || {}; ST.last = ST.last || {};
   const save = () => { try { localStorage.setItem("kf_hors", JSON.stringify(ST)); } catch (e) {} };
-  const say = (t) => { try { const u = new SpeechSynthesisUtterance(t); u.lang = "fr-FR"; u.rate = .85; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { alert("Le son n'est pas disponible."); } };
+  const say = (t) => {
+    const ss = window.speechSynthesis; if (!ss || !window.SpeechSynthesisUtterance) return alert("Ce téléphone ne sait pas lire à voix haute.");
+    try { ss.resume(); if (ss.speaking || ss.pending) ss.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "fr-FR"; u.rate = .9; u.volume = 1; const vs = ss.getVoices(), v = vs.find((x) => /^fr[-_]FR/i.test(x.lang)) || vs.find((x) => /^fr/i.test(x.lang)); if (v) u.voice = v;
+      let ok = false; u.onstart = () => { ok = true; }; u.onerror = () => alert("Impossible de lire à voix haute."); ss.speak(u);
+      setTimeout(() => { if (!ok && !ss.speaking) alert("🔇 Pas de son ? Vérifie que le téléphone n'est pas en mode silencieux et que le volume est monté."); }, 2200); } catch (e) { alert("Impossible de lire à voix haute."); } };
+  const horloge = (h, m) => { const c = 100; let s = '<svg viewBox="0 0 200 200" width="230" height="230" style="display:block;margin:8px auto;filter:drop-shadow(0 6px 14px rgba(0,0,0,.4))"><circle cx="100" cy="100" r="96" fill="#fff" stroke="#ffd43b" stroke-width="6"/>';
+    for (let i = 0; i < 60; i++) { const a = i * Math.PI / 30, l = i % 5 ? 4 : 10; s += `<line x1="${c + Math.sin(a) * 93}" y1="${c - Math.cos(a) * 93}" x2="${c + Math.sin(a) * (93 - l)}" y2="${c - Math.cos(a) * (93 - l)}" stroke="#17123a" stroke-width="${i % 5 ? 1 : 3}"/>`; }
+    for (let i = 1; i <= 12; i++) { const a = i * Math.PI / 6; s += `<text x="${c + Math.sin(a) * 72}" y="${c - Math.cos(a) * 72 + 8}" text-anchor="middle" font-size="22" font-weight="800" font-family="-apple-system,system-ui,sans-serif" fill="#17123a">${i}</text>`; }
+    const ah = ((h % 12) + m / 60) * Math.PI / 6, am = m * Math.PI / 30;
+    return s + `<line x1="${c}" y1="${c}" x2="${c + Math.sin(ah) * 48}" y2="${c - Math.cos(ah) * 48}" stroke="#17123a" stroke-width="9" stroke-linecap="round"/><line x1="${c}" y1="${c}" x2="${c + Math.sin(am) * 72}" y2="${c - Math.cos(am) * 72}" stroke="#d6409f" stroke-width="5" stroke-linecap="round"/><circle cx="${c}" cy="${c}" r="7" fill="#17123a"/></svg>`; };
   const btn = (t, a, d, c) => `<button class="b ${c || ""}" data-a="${a}"${d != null ? ` data-d="${H(d)}"` : ""}>${t}</button>`;
 
   /* ---------- Apprendre : fabrique de questions (copie de appren.py) ---------- */
@@ -134,11 +143,11 @@
   const HEURE = ["🕛", "🕐", "🕑", "🕒", "🕓", "🕔", "🕕", "🕖", "🕗", "🕘", "🕙", "🕚"], DEMIE = ["🕧", "🕜", "🕝", "🕞", "🕟", "🕠", "🕡", "🕢", "🕣", "🕤", "🕥", "🕦"];
   function heure(n) {
     n = Math.min(n, 5); const autres = (h, k) => sample([...Array(12).keys()].map((x) => x + 1).filter((y) => y !== h), k);
-    if (n === 0) { const h = ri(1, 12); return mkq("Quelle heure est-il ?", h + " h", autres(h, 3).map((x) => x + " h"), HEURE[h % 12], "Quelle heure est-il ?"); }
+    if (n === 0) { const h = ri(1, 12), r = mkq("Quelle heure est-il ?", h + " h", autres(h, 3).map((x) => x + " h"), "", "Quelle heure est-il ?"); r.clock = [h, 0]; return r; }
     if (n === 1) {
       const h = ri(1, 12);
-      if (Math.random() < .5) return mkq("Quelle heure est-il ?", h + " h", autres(h, 2).map((x) => x + " h").concat([h + " h 30"]), HEURE[h % 12]);
-      return mkq("Quelle heure est-il ?", h + " h 30", [h + " h", (h % 12 + 1) + " h 30", (h % 12 + 1) + " h"], DEMIE[h % 12]);
+      if (Math.random() < .5) { const r = mkq("Quelle heure est-il ?", h + " h", autres(h, 2).map((x) => x + " h").concat([h + " h 30"]), "", "Quelle heure est-il ?"); r.clock = [h, 0]; return r; }
+      const r = mkq("Quelle heure est-il ?", h + " h 30", [h + " h", (h % 12 + 1) + " h 30", (h % 12 + 1) + " h"], "", "Quelle heure est-il ?"); r.clock = [h, 30]; return r;
     }
     if (n === 2) { const h = ri(1, 11), m = pick([15, 30, 45]), mm = {15: "et quart", 30: "et demie", 45: "moins le quart"}; return mkq("Il est " + h + " h " + m + ". On dit aussi : " + (m === 45 ? h + 1 : h) + " heures…", mm[m], Object.keys(mm).filter((k) => +k !== m).map((k) => mm[k]).concat(["pile"])); }
     if (n === 3) { const h = ri(13, 23); return Math.random() < .5 ? numq(h + " h, c'est quelle heure de l'après-midi ou du soir ?", h - 12, "", 1, [1, 2, 3]) : numq("Il est " + (h - 12) + " h du soir. Quelle heure en format 24 h ?", h, "", 13, [1, 2, 3]); }
@@ -199,7 +208,7 @@
         const ent = `<div class="tx">${HD.NIVEAUX[n]} · Question ${Math.min(S.i + (S.etat === "q" ? 1 : 0), nb)} sur ${nb} · ${S.ok} ⭐</div><div class="pg"><i style="width:${S.i / nb * 100}%"></i></div>`;
         if (S.etat === "fin") { const m = S.ok === nb ? "Parfait ! Tu es un champion 🏆" : S.ok >= nb * .7 ? "Très bien !" : S.ok >= nb * .4 ? "Bien joué, continue !" : "Tu progresses, rejoue pour t'entraîner !"; V.innerHTML = `<div class="g">🏆</div><div class="c"><h1>${S.ok} sur ${nb}</h1><div class="tx">${m}</div></div><div class="bt">${btn("🔁 Rejouer", "re", null, "p")}${btn("Autres jeux", "menu", null, "s")}</div>`; return; }
         if (S.etat === "fb") { V.innerHTML = ent + `<div class="g big">${S.bien ? "✅" : "💪"}</div><div class="c"><h1>${H(S.fb)}</h1></div><div class="bt">${btn(S.i < nb ? "Suivant ➜" : "Voir mon score ➜", "suiv", null, "p")}</div>`; return; }
-        V.innerHTML = ent + (q.g ? `<div class="g">${H(q.g)}</div>` : "") + (q.q ? `<div class="c"><h1>${H(q.q)}</h1></div>` : "") + `<div class="bt">${btn("🔊 Écouter la question", "lire", null, "s")}</div>` +
+        V.innerHTML = ent + (q.clock ? horloge(q.clock[0], q.clock[1]) : "") + (q.g ? `<div class="g">${H(q.g)}</div>` : "") + (q.q ? `<div class="c"><h1>${H(q.q)}</h1></div>` : "") + `<div class="bt">${btn("🔊 Écouter la question", "lire", null, "s")}</div>` +
           (q.ch ? `<div class="bt" style="grid-template-columns:${Math.max(...q.ch.map((x) => x.length)) > 4 ? "1fr 1fr" : "repeat(4,1fr)"}">${q.ch.map((x, i) => btn(H(x), "rep", i)).join("")}</div>`
             : `${q.aide ? `<div class="tx">💡 ${H(q.aide)}</div>` : ""}<input class="in" id="ch" placeholder="Écris le mot…" autocapitalize="off" autocomplete="off"><div class="bt">${btn("Valider", "val", null, "p")}</div>`);
       };
