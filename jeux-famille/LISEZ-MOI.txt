@@ -1,0 +1,2 @@
+Jeux hors-ligne (CP au collège, Sudoku, Mots mêlés, etc.). Page indépendante : aucune donnée personnelle, rien n'est envoyé.
+Version 1.6.33.

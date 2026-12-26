@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="fr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Jeux hors-ligne</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0f0a2e">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-jeux-180.png">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100vh;font-family:-apple-system,system-ui,sans-serif;color:#fff;background:radial-gradient(120% 60% at 50% 0,#6d2fb8 0,#1b1147 45%,#0f0a2e 100%) fixed;padding-bottom:40px}
+header{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
+header b{flex:1;text-align:center;font-size:18px}
+.bk{border:0;border-radius:14px;padding:10px 14px;font-weight:700;font-size:15px;background:#fff;color:#17123a;min-width:84px}
+#v{padding:6px 14px;max-width:560px;margin:0 auto}
+h2{font-size:15px;opacity:.85;margin:20px 4px 8px;letter-spacing:.3px}
+.tl{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.t{border:0;border-radius:18px;padding:16px 8px;color:#fff;background:rgba(255,255,255,.12);font-size:15px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;border:1px solid rgba(255,255,255,.18)}
+.t i{font-style:normal;font-size:34px}.t small{font-weight:500;opacity:.75;font-size:12px}
+.c{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:18px;padding:14px;margin:10px 0;text-align:center}
+.c h1{font-size:21px;margin:0}
+.g{font-size:46px;text-align:center;margin:8px 0;word-break:break-word;line-height:1.25}
+.tx{text-align:center;opacity:.9;margin:8px 0}
+.bt{display:grid;gap:10px;margin:12px 0}
+.b{border:0;border-radius:16px;padding:16px 8px;font-size:22px;font-weight:800;background:#fff;color:#17123a;cursor:pointer;font-family:inherit}
+.b.p{background:linear-gradient(135deg,#7c4dff,#d6409f);color:#fff}.b.s{background:rgba(255,255,255,.16);color:#fff;font-size:16px;font-weight:600}
+.b.ok{background:#2f9e44;color:#fff}.b.ko{background:#e03131;color:#fff}
+input.in{width:100%;font-size:22px;padding:14px;border-radius:14px;border:0;text-align:center;margin:8px 0;font-family:inherit}
+.gr{display:grid;gap:4px;margin:10px auto;max-width:360px}
+.cl{aspect-ratio:1;border:0;border-radius:8px;font-size:20px;font-weight:800;background:rgba(255,255,255,.14);color:#fff;display:flex;align-items:center;justify-content:center;padding:0;font-family:inherit}
+.cl.f{background:#fff;color:#17123a}.cl.sel{outline:3px solid #ffd43b}.cl.er{background:#e03131}.cl.d{background:rgba(255,255,255,.3)}
+.kb{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:10px 0}.kb .b{padding:10px 0;width:38px;font-size:17px;border-radius:10px}
+.wl{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0}.wl span{padding:5px 10px;border-radius:99px;background:rgba(255,255,255,.14);font-size:14px}.wl .ok{background:#2f9e44;text-decoration:line-through}
+.pg{height:8px;border-radius:9px;background:rgba(255,255,255,.18);overflow:hidden;margin:6px 0}.pg i{display:block;height:100%;background:#ffd43b}
+.big{font-size:60px}
+.dot{width:100%;aspect-ratio:1;border-radius:50%;display:block;border:0}
+.mm{display:flex;gap:6px;justify-content:center;align-items:center;margin:4px 0}.mm .d{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.15)}.mm .pg2{font-size:12px;margin-left:8px;opacity:.9}
+</style></head><body>
+<header><button class="bk" id="bk" hidden>⬅ Retour</button><b id="ti">📴 Jeux hors-ligne</b><span class="bk" id="mai" style="visibility:hidden"></span></header>
+<div id="etat" style="margin:0 14px;padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.12);font-size:13px;text-align:center;display:none"></div>
+<main id="v"></main>
+<script src="hors-data.js"></script>
+<script src="hors.js"></script>
+<script>
+(()=>{const e=document.getElementById("etat"),std=window.navigator.standalone||matchMedia("(display-mode: standalone)").matches;
+ const m=(t)=>{e.style.display="block";e.innerHTML=t};
+ if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(()=>{m(std?"✅ Prêt : ces jeux marchent sans connexion.":"✅ Copie enregistrée dans ce téléphone. Sur iPhone : touche Partager <b>⬆︎</b> puis <b>Sur l'écran d'accueil</b> pour avoir l'icône.")}).catch(()=>m("⚠️ Ce navigateur ne garde pas de copie hors-ligne."))}
+ else m("⚠️ Ce navigateur ne garde pas de copie hors-ligne.");})();
+</script></body></html>
